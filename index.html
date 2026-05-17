@@ -1,0 +1,1858 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Sleep Visualizer - 睡眠数据可视化分析</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5/papaparse.min.js"></script>
+<style>
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg-primary:#0a0e1a;--bg-secondary:#111827;--bg-card:#1a2332;--bg-hover:#243044;
+  --border:#2a3a4e;--text-primary:#e2e8f0;--text-secondary:#94a3b8;--text-muted:#64748b;
+  --accent:#6366f1;--accent-hover:#818cf8;--success:#10b981;--warning:#f59e0b;--danger:#ef4444;
+  --sleep-awake:#f97316;--sleep-rem:#a855f7;--sleep-light:#3b82f6;--sleep-deep:#1e40af;
+  --radius:12px;--shadow:0 4px 24px rgba(0,0,0,.3);
+}
+html{font-size:14px;scroll-behavior:smooth}
+body{font-family:'DM Sans',sans-serif;background:var(--bg-primary);color:var(--text-primary);min-height:100vh;line-height:1.6}
+h1,h2,h3,h4{font-family:'Space Grotesk',sans-serif;font-weight:600;line-height:1.3}
+a{color:var(--accent);text-decoration:none}
+button{font-family:inherit;cursor:pointer;border:none;outline:none}
+input,select{font-family:inherit;outline:none}
+
+/* Scrollbar */
+::-webkit-scrollbar{width:6px;height:6px}
+::-webkit-scrollbar-track{background:var(--bg-secondary)}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:3px}
+::-webkit-scrollbar-thumb:hover{background:var(--text-muted)}
+
+/* Layout */
+.app{display:flex;flex-direction:column;min-height:100vh}
+.header{display:flex;align-items:center;justify-content:space-between;padding:16px 32px;background:var(--bg-secondary);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:100;backdrop-filter:blur(12px)}
+.header-left{display:flex;align-items:center;gap:12px}
+.logo{width:36px;height:36px;background:linear-gradient(135deg,var(--accent),var(--sleep-rem));border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px;color:#fff}
+.logo-text{font-family:'Space Grotesk',sans-serif;font-size:1.3rem;font-weight:700;color:var(--text-primary)}
+.header-right{display:flex;align-items:center;gap:16px}
+.btn-icon{width:36px;height:36px;border-radius:8px;background:var(--bg-card);border:1px solid var(--border);color:var(--text-secondary);display:flex;align-items:center;justify-content:center;transition:all .2s}
+.btn-icon:hover{background:var(--bg-hover);color:var(--text-primary)}
+
+.main{flex:1;padding:24px 32px;max-width:1440px;margin:0 auto;width:100%}
+
+/* KPI Cards */
+.kpi-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:24px}
+.kpi-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:20px;transition:all .3s}
+.kpi-card:hover{border-color:var(--accent);transform:translateY(-2px);box-shadow:var(--shadow)}
+.kpi-label{font-size:.8rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px}
+.kpi-value{font-family:'Space Grotesk',sans-serif;font-size:2rem;font-weight:700;color:var(--text-primary)}
+.kpi-sub{font-size:.8rem;color:var(--text-secondary);margin-top:4px}
+.kpi-icon{float:right;width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:1.2rem}
+.kpi-icon.hours{background:rgba(99,102,241,.15);color:var(--accent)}
+.kpi-icon.deep{background:rgba(30,64,175,.2);color:var(--sleep-light)}
+.kpi-icon.cycles{background:rgba(168,85,247,.15);color:var(--sleep-rem)}
+.kpi-icon.total{background:rgba(16,185,129,.15);color:var(--success)}
+
+/* Toolbar */
+.toolbar{display:flex;align-items:center;gap:12px;margin-bottom:24px;flex-wrap:wrap}
+.btn{padding:10px 20px;border-radius:8px;font-size:.9rem;font-weight:500;transition:all .2s;display:inline-flex;align-items:center;gap:8px}
+.btn-primary{background:var(--accent);color:#fff}
+.btn-primary:hover{background:var(--accent-hover);transform:translateY(-1px)}
+.btn-secondary{background:var(--bg-card);color:var(--text-primary);border:1px solid var(--border)}
+.btn-secondary:hover{background:var(--bg-hover);border-color:var(--accent)}
+.btn-danger{background:rgba(239,68,68,.15);color:var(--danger);border:1px solid rgba(239,68,68,.3)}
+.btn-danger:hover{background:rgba(239,68,68,.25)}
+.btn-sm{padding:6px 14px;font-size:.8rem}
+.filter-group{display:flex;align-items:center;gap:8px;margin-left:auto}
+.filter-group label{font-size:.85rem;color:var(--text-secondary)}
+.filter-input{background:var(--bg-card);color:var(--text-primary);border:1px solid var(--border);padding:8px 12px;border-radius:8px;font-size:.85rem}
+.filter-input:focus{border-color:var(--accent)}
+.date-input{width:140px}
+.trend-tabs{display:flex;gap:4px;background:var(--bg-card);border-radius:8px;padding:3px;border:1px solid var(--border)}
+.trend-tab{padding:6px 14px;border-radius:6px;font-size:.8rem;color:var(--text-secondary);background:transparent;transition:all .2s}
+.trend-tab.active{background:var(--accent);color:#fff}
+
+/* Charts Grid */
+.charts-grid{display:grid;grid-template-columns:2fr 1fr;gap:20px;margin-bottom:24px}
+.chart-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:20px;position:relative}
+.chart-card.full{grid-column:1/-1}
+.chart-title{font-family:'Space Grotesk',sans-serif;font-size:1rem;font-weight:600;margin-bottom:16px;color:var(--text-primary);display:flex;align-items:center;justify-content:space-between}
+.chart-container{position:relative;width:100%}
+.chart-container canvas{width:100%!important}
+.small-charts{display:grid;grid-template-columns:1fr;gap:20px}
+.chart-legend{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px}
+.legend-item{display:flex;align-items:center;gap:6px;font-size:.8rem;color:var(--text-secondary)}
+.legend-dot{width:10px;height:10px;border-radius:50%}
+
+/* Data Table */
+.table-section{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;margin-bottom:24px}
+.table-header{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-bottom:1px solid var(--border)}
+.table-title{font-family:'Space Grotesk',sans-serif;font-size:1rem;font-weight:600}
+.table-wrap{overflow-x:auto;max-height:400px;overflow-y:auto}
+table{width:100%;border-collapse:collapse}
+thead{position:sticky;top:0;z-index:2}
+th{background:var(--bg-secondary);color:var(--text-secondary);font-size:.8rem;font-weight:600;text-transform:uppercase;letter-spacing:.5px;padding:12px 16px;text-align:left;cursor:pointer;white-space:nowrap;border-bottom:1px solid var(--border);user-select:none}
+th:hover{color:var(--text-primary)}
+th .sort-icon{margin-left:4px;opacity:.4;font-size:.7rem}
+th.sorted .sort-icon{opacity:1;color:var(--accent)}
+td{padding:12px 16px;border-bottom:1px solid var(--border);font-size:.85rem;white-space:nowrap;color:var(--text-secondary)}
+tr.data-row{cursor:pointer;transition:background .15s}
+tr.data-row:hover{background:var(--bg-hover)}
+tr.data-row:hover td{color:var(--text-primary)}
+.rating-stars{color:var(--warning)}
+.tag{display:inline-block;padding:2px 8px;border-radius:4px;font-size:.75rem;font-weight:500}
+.tag-deep{background:rgba(30,64,175,.2);color:var(--sleep-light)}
+.tag-light{background:rgba(59,130,246,.15);color:#60a5fa}
+.tag-good{background:rgba(16,185,129,.15);color:var(--success)}
+.tag-poor{background:rgba(239,68,68,.15);color:var(--danger)}
+.table-footer{padding:12px 20px;border-top:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;font-size:.85rem;color:var(--text-muted)}
+.pagination{display:flex;gap:4px}
+.page-btn{width:32px;height:32px;border-radius:6px;background:var(--bg-secondary);color:var(--text-secondary);display:flex;align-items:center;justify-content:center;font-size:.8rem;border:1px solid var(--border);transition:all .2s}
+.page-btn:hover,.page-btn.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+
+/* Modal */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);backdrop-filter:blur(4px);z-index:200;display:none;align-items:center;justify-content:center;padding:24px}
+.modal-overlay.active{display:flex}
+.modal{background:var(--bg-card);border:1px solid var(--border);border-radius:16px;width:100%;max-width:700px;max-height:85vh;overflow-y:auto;box-shadow:0 24px 48px rgba(0,0,0,.4)}
+.modal-header{display:flex;align-items:center;justify-content:space-between;padding:20px 24px;border-bottom:1px solid var(--border)}
+.modal-header h3{font-size:1.1rem}
+.modal-close{width:32px;height:32px;border-radius:8px;background:var(--bg-secondary);color:var(--text-secondary);display:flex;align-items:center;justify-content:center;transition:all .2s}
+.modal-close:hover{background:var(--danger);color:#fff}
+.modal-body{padding:24px}
+.detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:24px}
+.detail-item{padding:12px;background:var(--bg-secondary);border-radius:8px}
+.detail-label{font-size:.75rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px}
+.detail-value{font-size:1rem;font-weight:600;color:var(--text-primary)}
+.timeline{margin-top:16px}
+.timeline-title{font-size:.9rem;font-weight:600;margin-bottom:12px;color:var(--text-secondary)}
+.timeline-bar{height:48px;border-radius:8px;overflow:hidden;display:flex;background:var(--bg-secondary)}
+.timeline-segment{height:100%;transition:all .3s;position:relative;min-width:2px}
+.timeline-segment:hover{filter:brightness(1.2)}
+.timeline-labels{display:flex;justify-content:space-between;margin-top:6px;font-size:.75rem;color:var(--text-muted)}
+.event-list{margin-top:16px}
+.event-item{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--bg-secondary);border-radius:6px;margin-bottom:6px;font-size:.85rem}
+.event-time{color:var(--accent);font-weight:500;font-family:'Space Grotesk',sans-serif;min-width:60px}
+.event-name{color:var(--text-primary)}
+
+/* Upload Area */
+.upload-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);backdrop-filter:blur(8px);z-index:300;display:none;align-items:center;justify-content:center;padding:24px}
+.upload-overlay.active{display:flex}
+.upload-box{background:var(--bg-card);border:2px dashed var(--border);border-radius:20px;padding:48px;text-align:center;max-width:520px;width:100%;transition:all .3s}
+.upload-box.dragover{border-color:var(--accent);background:rgba(99,102,241,.05)}
+.upload-icon{font-size:3rem;margin-bottom:16px;color:var(--accent)}
+.upload-title{font-family:'Space Grotesk',sans-serif;font-size:1.3rem;font-weight:600;margin-bottom:8px}
+.upload-desc{color:var(--text-secondary);font-size:.9rem;margin-bottom:24px}
+.upload-btn{padding:12px 32px;border-radius:10px;font-size:1rem;font-weight:600}
+.upload-hint{font-size:.8rem;color:var(--text-muted);margin-top:16px}
+.upload-progress{margin-top:20px;display:none}
+.progress-bar{height:4px;background:var(--bg-secondary);border-radius:2px;overflow:hidden}
+.progress-fill{height:100%;background:var(--accent);border-radius:2px;transition:width .3s;width:0}
+.progress-text{font-size:.8rem;color:var(--text-secondary);margin-top:8px}
+
+/* Toast */
+.toast-container{position:fixed;top:80px;right:24px;z-index:400;display:flex;flex-direction:column;gap:8px}
+.toast{padding:12px 20px;border-radius:10px;font-size:.85rem;display:flex;align-items:center;gap:10px;animation:slideIn .3s ease;box-shadow:var(--shadow);max-width:360px}
+.toast-success{background:rgba(16,185,129,.15);color:var(--success);border:1px solid rgba(16,185,129,.3)}
+.toast-error{background:rgba(239,68,68,.15);color:var(--danger);border:1px solid rgba(239,68,68,.3)}
+.toast-info{background:rgba(99,102,241,.15);color:var(--accent);border:1px solid rgba(99,102,241,.3)}
+@keyframes slideIn{from{transform:translateX(100%);opacity:0}to{transform:translateX(0);opacity:1}}
+
+/* Empty State */
+.empty-state{text-align:center;padding:60px 24px;color:var(--text-muted)}
+.empty-state .icon{font-size:3rem;margin-bottom:16px;opacity:.5}
+.empty-state h3{font-size:1.1rem;color:var(--text-secondary);margin-bottom:8px}
+.empty-state p{font-size:.9rem;max-width:400px;margin:0 auto}
+
+/* Responsive */
+@media(max-width:1024px){
+  .charts-grid{grid-template-columns:1fr}
+  .kpi-grid{grid-template-columns:repeat(2,1fr)}
+  .main{padding:16px}
+  .header{padding:12px 16px}
+}
+@media(max-width:640px){
+  .kpi-grid{grid-template-columns:1fr}
+  .toolbar{flex-direction:column;align-items:stretch}
+  .filter-group{margin-left:0;flex-direction:column}
+  .detail-grid{grid-template-columns:1fr}
+}
+
+/* Confirm Dialog */
+.confirm-content{text-align:center;padding:16px 0}
+.confirm-content p{color:var(--text-secondary);margin-bottom:24px;font-size:.95rem}
+.confirm-actions{display:flex;gap:12px;justify-content:center}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- Header -->
+  <header class="header">
+    <div class="header-left">
+      <div class="logo">&#9790;</div>
+      <span class="logo-text">Sleep Visualizer</span>
+    </div>
+    <div class="header-right">
+      <button class="btn-icon" id="btnExport" title="导出数据">&#8681;</button>
+    </div>
+  </header>
+
+  <main class="main" id="mainContent">
+    <!-- KPI Cards -->
+    <div class="kpi-grid" id="kpiGrid">
+      <div class="kpi-card">
+        <div class="kpi-icon hours">&#9200;</div>
+        <div class="kpi-label">平均睡眠时长</div>
+        <div class="kpi-value" id="kpiHours">--</div>
+        <div class="kpi-sub" id="kpiHoursSub">暂无数据</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon deep">&#9794;</div>
+        <div class="kpi-label">深度睡眠占比</div>
+        <div class="kpi-value" id="kpiDeep">--</div>
+        <div class="kpi-sub" id="kpiDeepSub">暂无数据</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon cycles">&#8634;</div>
+        <div class="kpi-label">平均周期数</div>
+        <div class="kpi-value" id="kpiCycles">--</div>
+        <div class="kpi-sub" id="kpiCyclesSub">暂无数据</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-icon total">&#9776;</div>
+        <div class="kpi-label">记录总数</div>
+        <div class="kpi-value" id="kpiTotal">0</div>
+        <div class="kpi-sub" id="kpiTotalSub">导入CSV开始分析</div>
+      </div>
+    </div>
+
+    <!-- Toolbar -->
+    <div class="toolbar">
+      <button class="btn btn-primary" id="btnUpload">&#8593; 导入CSV</button>
+      <button class="btn btn-secondary" id="btnClearAll">&#10005; 清空数据</button>
+      <div class="filter-group">
+        <label>日期范围:</label>
+        <input type="date" class="filter-input date-input" id="filterFrom">
+        <span style="color:var(--text-muted)">至</span>
+        <input type="date" class="filter-input date-input" id="filterTo">
+        <button class="btn btn-sm btn-secondary" id="btnFilter">筛选</button>
+        <button class="btn btn-sm btn-secondary" id="btnResetFilter">重置</button>
+      </div>
+    </div>
+
+    <!-- Charts -->
+    <div class="charts-grid" id="chartsArea">
+      <div class="chart-card full" id="hypnogramCard">
+        <div class="chart-title">
+          <span>睡眠周期流形图</span>
+          <div class="chart-legend">
+            <span class="legend-item"><span class="legend-dot" style="background:var(--sleep-awake)"></span>清醒</span>
+            <span class="legend-item"><span class="legend-dot" style="background:var(--sleep-rem)"></span>REM</span>
+            <span class="legend-item"><span class="legend-dot" style="background:var(--sleep-light)"></span>浅睡</span>
+            <span class="legend-item"><span class="legend-dot" style="background:var(--sleep-deep)"></span>深睡</span>
+          </div>
+        </div>
+        <div class="chart-container" id="hypnogramContainer" style="height:280px">
+          <div class="empty-state" id="hypnogramEmpty">
+            <div class="icon">&#9790;</div>
+            <h3>暂无睡眠数据</h3>
+            <p>点击"导入CSV"按钮上传 Sleep as Android 导出的数据文件</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="chart-card">
+        <div class="chart-title">
+          <span>睡眠时长趋势</span>
+          <div class="trend-tabs">
+            <button class="trend-tab active" data-days="7">7天</button>
+            <button class="trend-tab" data-days="30">30天</button>
+            <button class="trend-tab" data-days="90">90天</button>
+          </div>
+        </div>
+        <div class="chart-container" style="height:220px">
+          <canvas id="trendChart"></canvas>
+        </div>
+      </div>
+
+      <div class="small-charts">
+        <div class="chart-card">
+          <div class="chart-title"><span>睡眠质量雷达图</span></div>
+          <div class="chart-container" style="height:220px">
+            <canvas id="radarChart"></canvas>
+          </div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-title"><span>入睡/起床时间分布</span></div>
+          <div class="chart-container" style="height:220px">
+            <canvas id="timeDistChart"></canvas>
+          </div>
+        </div>
+        <div class="chart-card">
+          <div class="chart-title"><span>睡眠阶段占比</span></div>
+          <div class="chart-container" style="height:220px">
+            <canvas id="stageChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Non-24 Sleep Rhythm Chart -->
+      <div class="chart-card" style="margin-top:20px">
+        <div class="chart-title">
+          <span>睡眠节律图（Non-24 分析）</span>
+          <div class="chart-legend" style="font-size:11px">
+            <span class="legend-item"><span class="legend-dot" style="background:#6366f1"></span>核心睡眠</span>
+            <span class="legend-item"><span class="legend-dot" style="background:rgba(99,102,241,0.25)"></span>延伸/浅睡</span>
+          </div>
+        </div>
+        <div class="chart-container" id="rhythmContainer" style="height:auto;min-height:200px">
+          <div class="empty-state" id="rhythmEmpty">
+            <div class="icon">&#9788;</div>
+            <h3>暂无睡眠数据</h3>
+            <p>导入数据后将展示睡眠节律分布与相位漂移</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Data Table -->
+    <div class="table-section">
+      <div class="table-header">
+        <span class="table-title">睡眠记录</span>
+        <span style="font-size:.85rem;color:var(--text-muted)" id="tableCount">共 0 条</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th data-sort="from">日期 <span class="sort-icon">&#9650;</span></th>
+              <th data-sort="from">入睡时间 <span class="sort-icon">&#9650;</span></th>
+              <th data-sort="to">起床时间 <span class="sort-icon">&#9650;</span></th>
+              <th data-sort="hours">时长(h) <span class="sort-icon">&#9650;</span></th>
+              <th data-sort="deepSleep">深睡(%) <span class="sort-icon">&#9650;</span></th>
+              <th data-sort="cycles">周期 <span class="sort-icon">&#9650;</span></th>
+              <th data-sort="rating">评分 <span class="sort-icon">&#9650;</span></th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody">
+            <tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text-muted)">暂无数据</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="table-footer">
+        <span id="pageInfo">第 0 页 / 共 0 页</span>
+        <div class="pagination" id="pagination"></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Upload Overlay -->
+<div class="upload-overlay" id="uploadOverlay">
+  <div class="upload-box" id="uploadBox">
+    <div class="upload-icon">&#128194;</div>
+    <div class="upload-title">导入睡眠数据</div>
+    <div class="upload-desc">拖拽CSV文件到此处，或点击下方按钮选择文件<br>支持 Sleep as Android 导出格式</div>
+    <button class="btn btn-primary upload-btn" id="btnSelectFile">选择文件</button>
+    <input type="file" id="fileInput" accept=".csv" style="display:none">
+    <div class="upload-hint">CSV文件格式：交替header/data行（Sleep as Android标准导出）</div>
+    <div class="upload-progress" id="uploadProgress">
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+      <div class="progress-text" id="progressText">解析中...</div>
+    </div>
+    <button class="btn btn-secondary" style="margin-top:16px" id="btnCloseUpload">取消</button>
+  </div>
+</div>
+
+<!-- Detail Modal -->
+<div class="modal-overlay" id="detailModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3 id="detailTitle">睡眠详情</h3>
+      <button class="modal-close" id="btnCloseDetail">&#10005;</button>
+    </div>
+    <div class="modal-body" id="detailBody"></div>
+  </div>
+</div>
+
+<!-- User Management Modal -->
+<!-- Confirm Modal -->
+<div class="modal-overlay" id="confirmModal">
+  <div class="modal" style="max-width:420px">
+    <div class="modal-header">
+      <h3 id="confirmTitle">确认操作</h3>
+      <button class="modal-close" id="btnCloseConfirm">&#10005;</button>
+    </div>
+    <div class="modal-body">
+      <div class="confirm-content">
+        <p id="confirmMsg">确定要执行此操作吗？</p>
+        <div class="confirm-actions">
+          <button class="btn btn-secondary" id="btnConfirmCancel">取消</button>
+          <button class="btn btn-danger" id="btnConfirmOk">确认</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Toast Container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<script>
+// ==================== Database ====================
+const DB_NAME = 'SleepDataDB';
+const DB_VERSION = 1;
+let db = null;
+
+function openDB() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = (e) => {
+      const d = e.target.result;
+      if (!d.objectStoreNames.contains('records')) {
+        const rs = d.createObjectStore('records', { keyPath: 'id' });
+        rs.createIndex('from', 'from', { unique: false });
+      }
+    };
+    req.onsuccess = (e) => { db = e.target.result; resolve(db); };
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+function dbPut(storeName, data) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).put(data);
+    tx.oncomplete = () => resolve();
+    tx.onerror = (e) => reject(e.target.error);
+  });
+}
+
+function dbGetAll(storeName) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const req = tx.objectStore(storeName).getAll();
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+function dbGetByIndex(storeName, indexName, value) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readonly');
+    const idx = tx.objectStore(storeName).index(indexName);
+    const req = idx.getAll(value);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = (e) => reject(e.target.error);
+  });
+}
+
+function dbDelete(storeName, key) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = (e) => reject(e.target.error);
+  });
+}
+
+function dbClear(storeName) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).clear();
+    tx.oncomplete = () => resolve();
+    tx.onerror = (e) => reject(e.target.error);
+  });
+}
+
+// ==================== CSV Parser ====================
+
+// Convert "dd. MM. yyyy HH:mm" to "yyyy-MM-dd HH:mm"
+function normalizeSleepDate(str) {
+  if (!str) return '';
+  // Match patterns like "16. 05. 2026 2:19" or "16. 05. 2026 14:30"
+  const m = str.match(/(\d{1,2})\.\s*(\d{1,2})\.\s*(\d{4})\s+(\d{1,2}):(\d{2})/);
+  if (m) {
+    const dd = m[1].padStart(2, '0');
+    const mm = m[2].padStart(2, '0');
+    const yyyy = m[3];
+    const hh = m[4].padStart(2, '0');
+    const mi = m[5];
+    return `${yyyy}-${mm}-${dd} ${hh}:${mi}`;
+  }
+  return str; // fallback
+}
+
+function parseSleepCSV(csvText) {
+  const lines = csvText.split('\n').filter(l => l.trim());
+  const records = [];
+  const FIXED_COLS = ['Id','Tz','From','To','Sched','Hours','Rating','Comment','Framerate','Snore','Noise','Cycles','DeepSleep','LenAdjust','Geo'];
+
+  for (let i = 0; i < lines.length; i += 2) {
+    const headerLine = lines[i];
+    const dataLine = lines[i + 1];
+    if (!dataLine) continue;
+
+    const headers = Papa.parse(headerLine.trim()).data[0] || [];
+    const data = Papa.parse(dataLine.trim()).data[0] || [];
+
+    if (headers.length < 4 || data.length < 4) continue;
+
+    const record = {
+      timeSeries: [],
+      events: [],
+      importDate: new Date().toISOString()
+    };
+
+    for (let j = 0; j < headers.length && j < data.length; j++) {
+      const h = headers[j].trim();
+      const v = data[j].trim();
+      const lowerH = h.toLowerCase();
+
+      if (FIXED_COLS.map(c => c.toLowerCase()).includes(lowerH)) {
+        const colName = FIXED_COLS.find(c => c.toLowerCase() === lowerH);
+        if (colName === 'From' || colName === 'To' || colName === 'Sched') {
+          // Convert "dd. MM. yyyy HH:mm" to "yyyy-MM-dd HH:mm"
+          const normalized = normalizeSleepDate(v);
+          record[colName.toLowerCase()] = normalized;
+        } else if (colName === 'Hours' || colName === 'Rating' || colName === 'Cycles' || colName === 'DeepSleep' || colName === 'Framerate' || colName === 'Snore' || colName === 'Noise' || colName === 'LenAdjust') {
+          record[colName.toLowerCase()] = parseFloat(v) || 0;
+        } else {
+          record[colName.toLowerCase()] = v;
+        }
+      } else if (lowerH === 'event' || lowerH === 'events') {
+        if (v) {
+          v.split(',').forEach(ev => {
+            ev = ev.trim();
+            if (ev) record.events.push(ev);
+          });
+        }
+      } else {
+        // Time series column - header is time label like "2:24", "2:29"
+        const depth = parseFloat(v);
+        if (!isNaN(depth) && h.match(/^\d{1,2}:\d{2}$/)) {
+          record.timeSeries.push({ time: h, depth: depth });
+        }
+      }
+    }
+
+    // Generate unique ID
+    if (record.from) {
+      record.id = 'sleep_' + record.from.replace(/[^a-zA-Z0-9]/g, '_');
+    } else {
+      record.id = 'sleep_' + Date.now() + '_' + Math.random().toString(36).substr(2, 6);
+    }
+
+    records.push(record);
+  }
+
+  return records;
+}
+
+// ==================== Data Management ====================
+let allRecords = [];
+let filteredRecords = [];
+let sortField = 'from';
+let sortDir = -1; // -1 = desc
+let currentPage = 1;
+const PAGE_SIZE = 15;
+let trendDays = 7;
+
+// 12-hour time format helper
+function formatTime12(hhmm) {
+  if (!hhmm || hhmm.length < 5) return hhmm;
+  const h = parseInt(hhmm.substring(0, 2));
+  const m = hhmm.substring(3, 5);
+  const period = h >= 12 ? '下午' : '上午';
+  const h12 = h % 12 || 12;
+  return `${h12}:${m} ${period}`;
+}
+
+// Chart instances
+let trendChartInstance = null;
+let radarChartInstance = null;
+let timeDistChartInstance = null;
+let stageChartInstance = null;
+
+async function importRecords(records) {
+  let imported = 0;
+  for (const r of records) {
+    r.importDate = new Date().toISOString();
+    await dbPut('records', r);
+    imported++;
+  }
+  showToast(`成功导入 ${imported} 条睡眠记录`, 'success');
+  await refreshAll();
+}
+
+async function deleteRecord(id) {
+  await dbDelete('records', id);
+  showToast('记录已删除', 'info');
+  await refreshAll();
+}
+
+async function clearAllRecords() {
+  const records = await dbGetAll('records');
+  for (const r of records) {
+    await dbDelete('records', r.id);
+  }
+  showToast('所有数据已清空', 'info');
+  await refreshAll();
+}
+
+async function loadRecords() {
+  allRecords = await dbGetAll('records');
+  allRecords.sort((a, b) => (a.from || '').localeCompare(b.from || ''));
+  applyFilter();
+}
+
+function applyFilter() {
+  const fromVal = document.getElementById('filterFrom').value;
+  const toVal = document.getElementById('filterTo').value;
+
+  filteredRecords = allRecords.filter(r => {
+    if (!r.from) return false;
+    const dateStr = r.from.substring(0, 10);
+    if (fromVal && dateStr < fromVal) return false;
+    if (toVal && dateStr > toVal) return false;
+    return true;
+  });
+
+  currentPage = 1;
+}
+
+// ==================== KPI ====================
+function updateKPIs() {
+  const records = filteredRecords;
+  const n = records.length;
+
+  if (n === 0) {
+    document.getElementById('kpiHours').textContent = '--';
+    document.getElementById('kpiHoursSub').textContent = '暂无数据';
+    document.getElementById('kpiDeep').textContent = '--';
+    document.getElementById('kpiDeepSub').textContent = '暂无数据';
+    document.getElementById('kpiCycles').textContent = '--';
+    document.getElementById('kpiCyclesSub').textContent = '暂无数据';
+    document.getElementById('kpiTotal').textContent = '0';
+    document.getElementById('kpiTotalSub').textContent = '导入CSV开始分析';
+    return;
+  }
+
+  const hours = records.filter(r => r.hours > 0).map(r => r.hours);
+  const avgHours = hours.length > 0 ? (hours.reduce((a, b) => a + b, 0) / hours.length) : 0;
+  document.getElementById('kpiHours').textContent = avgHours.toFixed(1) + 'h';
+  document.getElementById('kpiHoursSub').textContent = `范围 ${Math.min(...hours).toFixed(1)}h - ${Math.max(...hours).toFixed(1)}h`;
+
+  const deeps = records.filter(r => r.deepsleep > 0).map(r => r.deepsleep * 100);
+  const avgDeep = deeps.length > 0 ? (deeps.reduce((a, b) => a + b, 0) / deeps.length) : 0;
+  document.getElementById('kpiDeep').textContent = avgDeep.toFixed(1) + '%';
+  document.getElementById('kpiDeepSub').textContent = `${deeps.length} 条有深睡数据`;
+
+  const cycles = records.filter(r => r.cycles > 0).map(r => r.cycles);
+  const avgCycles = cycles.length > 0 ? (cycles.reduce((a, b) => a + b, 0) / cycles.length) : 0;
+  document.getElementById('kpiCycles').textContent = avgCycles.toFixed(1);
+  document.getElementById('kpiCyclesSub').textContent = `${cycles.length} 条有周期数据`;
+
+  document.getElementById('kpiTotal').textContent = n;
+  const firstDate = records[0]?.from?.substring(0, 10) || '';
+  const lastDate = records[n - 1]?.from?.substring(0, 10) || '';
+  document.getElementById('kpiTotalSub').textContent = firstDate && lastDate ? `${firstDate} 至 ${lastDate}` : '';
+}
+
+// ==================== Hypnogram (D3.js) ====================
+function renderHypnogram() {
+  const container = document.getElementById('hypnogramContainer');
+  const empty = document.getElementById('hypnogramEmpty');
+
+  // Clear previous D3 render
+  d3.select(container).selectAll('svg').remove();
+
+  const records = filteredRecords;
+  if (records.length === 0) {
+    if (empty) empty.style.display = '';
+    return;
+  }
+  if (empty) empty.style.display = 'none';
+
+  // Pick the most recent record with timeSeries
+  const record = [...records].reverse().find(r => r.timeSeries && r.timeSeries.length > 0);
+  if (!record) {
+    if (empty) empty.style.display = '';
+    return;
+  }
+
+  const ts = record.timeSeries;
+  const margin = { top: 20, right: 30, bottom: 40, left: 50 };
+  const width = container.clientWidth - margin.left - margin.right;
+  const height = 280 - margin.top - margin.bottom;
+
+  const svg = d3.select(container)
+    .append('svg')
+    .attr('width', width + margin.left + margin.right)
+    .attr('height', height + margin.top + margin.bottom)
+    .append('g')
+    .attr('transform', `translate(${margin.left},${margin.top})`);
+
+  // Parse time labels to minutes
+  const parseTime = (t) => {
+    const [h, m] = t.split(':').map(Number);
+    return h * 60 + m;
+  };
+
+  // Handle overnight: if times go backwards, add 24h
+  let baseMinutes = [];
+  let prev = 0;
+  let offset = 0;
+  ts.forEach((d, i) => {
+    const mins = parseTime(d.time);
+    if (i > 0 && mins < prev - 120) offset += 24 * 60;
+    baseMinutes.push(mins + offset);
+    prev = mins;
+  });
+
+  const x = d3.scaleLinear().domain(d3.extent(baseMinutes)).range([0, width]);
+  // Depth: 1=awake(top), 10=deep(bottom). Invert so deep is at bottom.
+  const y = d3.scaleLinear().domain([0, 10]).range([height, 0]);
+
+  // Grid lines
+  svg.append('g')
+    .attr('class', 'grid')
+    .selectAll('line')
+    .data([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    .enter().append('line')
+    .attr('x1', 0).attr('x2', width)
+    .attr('y1', d => y(d)).attr('y2', d => y(d))
+    .attr('stroke', '#2a3a4e').attr('stroke-dasharray', '2,4');
+
+  // Sleep stage bands
+  const stageColors = { awake: '#f97316', rem: '#a855f7', light: '#3b82f6', deep: '#1e40af' };
+  const stageRanges = [
+    { label: '清醒', min: 0, max: 2, color: stageColors.awake },
+    { label: 'REM', min: 2, max: 4, color: stageColors.rem },
+    { label: '浅睡', min: 4, max: 7, color: stageColors.light },
+    { label: '深睡', min: 7, max: 10, color: stageColors.deep }
+  ];
+
+  stageRanges.forEach(sr => {
+    svg.append('rect')
+      .attr('x', 0).attr('width', width)
+      .attr('y', y(sr.max)).attr('height', y(sr.min) - y(sr.max))
+      .attr('fill', sr.color).attr('opacity', 0.04);
+    svg.append('text')
+      .attr('x', -8).attr('y', (y(sr.min) + y(sr.max)) / 2 + 4)
+      .attr('text-anchor', 'end')
+      .attr('fill', '#64748b').attr('font-size', '10px')
+      .text(sr.label);
+  });
+
+  // Area generator
+  const area = d3.area()
+    .x((d, i) => x(baseMinutes[i]))
+    .y0(height)
+    .y1((d) => y(d.depth))
+    .curve(d3.curveStepAfter);
+
+  // Color segments by depth
+  const defs = svg.append('defs');
+  const gradient = defs.append('linearGradient')
+    .attr('id', 'sleepGrad')
+    .attr('x1', '0%').attr('y1', '0%').attr('x2', '0%').attr('y2', '100%');
+  gradient.append('stop').attr('offset', '0%').attr('stop-color', stageColors.awake).attr('stop-opacity', 0.6);
+  gradient.append('stop').attr('offset', '20%').attr('stop-color', stageColors.rem).attr('stop-opacity', 0.5);
+  gradient.append('stop').attr('offset', '50%').attr('stop-color', stageColors.light).attr('stop-opacity', 0.4);
+  gradient.append('stop').attr('offset', '100%').attr('stop-color', stageColors.deep).attr('stop-opacity', 0.5);
+
+  svg.append('path')
+    .datum(ts)
+    .attr('fill', 'url(#sleepGrad)')
+    .attr('d', area);
+
+  // Line on top
+  const line = d3.line()
+    .x((d, i) => x(baseMinutes[i]))
+    .y((d) => y(d.depth))
+    .curve(d3.curveStepAfter);
+
+  svg.append('path')
+    .datum(ts)
+    .attr('fill', 'none')
+    .attr('stroke', '#818cf8')
+    .attr('stroke-width', 1.5)
+    .attr('d', line);
+
+  // X axis
+  const tickCount = Math.min(8, ts.length);
+  const tickValues = baseMinutes.filter((_, i) => i % Math.max(1, Math.floor(ts.length / tickCount)) === 0);
+  svg.append('g')
+    .attr('transform', `translate(0,${height})`)
+    .call(d3.axisBottom(x).tickValues(tickValues).tickFormat(d => {
+      const totalMins = d % (24 * 60);
+      const h = Math.floor(totalMins / 60);
+      const m = totalMins % 60;
+      return formatTime12(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+    }))
+    .selectAll('text')
+    .attr('fill', '#64748b').attr('font-size', '10px');
+  svg.selectAll('.domain').attr('stroke', '#2a3a4e');
+  svg.selectAll('.tick line').attr('stroke', '#2a3a4e');
+
+  // Title with date
+  const dateLabel = record.from ? record.from.substring(0, 10) : '';
+  svg.append('text')
+    .attr('x', width / 2).attr('y', -5)
+    .attr('text-anchor', 'middle')
+    .attr('fill', '#94a3b8').attr('font-size', '12px')
+    .attr('font-family', 'Space Grotesk, sans-serif')
+    .text(dateLabel + (record.hours ? ` | ${record.hours.toFixed(1)}h` : ''));
+
+  // Click to show detail
+  svg.append('rect')
+    .attr('width', width).attr('height', height)
+    .attr('fill', 'transparent')
+    .style('cursor', 'pointer')
+    .on('click', () => showDetail(record));
+}
+
+// ==================== Chart.js Charts ====================
+const chartDefaults = {
+  color: '#94a3b8',
+  borderColor: '#2a3a4e',
+  font: { family: "'DM Sans', sans-serif" }
+};
+Chart.defaults.color = chartDefaults.color;
+Chart.defaults.borderColor = chartDefaults.borderColor;
+Chart.defaults.font.family = chartDefaults.font.family;
+
+function renderTrendChart() {
+  const ctx = document.getElementById('trendChart').getContext('2d');
+  if (trendChartInstance) trendChartInstance.destroy();
+
+  const records = filteredRecords.filter(r => r.hours > 0 && r.from);
+  if (records.length === 0) {
+    trendChartInstance = new Chart(ctx, {
+      type: 'line',
+      data: { labels: [], datasets: [] },
+      options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+    });
+    return;
+  }
+
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - trendDays);
+  const filtered = records.filter(r => new Date(r.from) >= cutoff).slice(-trendDays);
+
+  const labels = filtered.map(r => r.from.substring(5, 10));
+  const hoursData = filtered.map(r => r.hours);
+  const deepData = filtered.map(r => (r.deepsleep || 0) * 100);
+
+  trendChartInstance = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: '睡眠时长(h)',
+          data: hoursData,
+          borderColor: '#6366f1',
+          backgroundColor: 'rgba(99,102,241,0.1)',
+          fill: true,
+          tension: 0.4,
+          pointRadius: 3,
+          pointHoverRadius: 6,
+          pointBackgroundColor: '#6366f1',
+          yAxisID: 'y'
+        },
+        {
+          label: '深度睡眠(%)',
+          data: deepData,
+          borderColor: '#1e40af',
+          backgroundColor: 'rgba(30,64,175,0.1)',
+          fill: true,
+          tension: 0.4,
+          pointRadius: 3,
+          pointHoverRadius: 6,
+          pointBackgroundColor: '#3b82f6',
+          yAxisID: 'y1'
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: {
+          labels: { usePointStyle: true, pointStyle: 'circle', padding: 16, font: { size: 11 } }
+        },
+        tooltip: {
+          backgroundColor: '#1a2332',
+          borderColor: '#2a3a4e',
+          borderWidth: 1,
+          titleFont: { family: "'Space Grotesk', sans-serif" },
+          callbacks: {
+            afterBody: (items) => {
+              const idx = items[0].dataIndex;
+              const r = filtered[idx];
+              if (r && r.rating) return `评分: ${'&#9733;'.repeat(Math.round(r.rating))}`;
+              return '';
+            }
+          }
+        }
+      },
+      scales: {
+        x: { grid: { color: 'rgba(42,58,78,0.5)' }, ticks: { font: { size: 10 } } },
+        y: {
+          position: 'left',
+          grid: { color: 'rgba(42,58,78,0.5)' },
+          ticks: { font: { size: 10 } },
+          title: { display: true, text: '时长(h)', font: { size: 10 } }
+        },
+        y1: {
+          position: 'right',
+          grid: { drawOnChartArea: false },
+          ticks: { font: { size: 10 } },
+          title: { display: true, text: '深睡(%)', font: { size: 10 } },
+          min: 0, max: 100
+        }
+      },
+      onClick: (e, elements) => {
+        if (elements.length > 0) {
+          showDetail(filtered[elements[0].index]);
+        }
+      }
+    }
+  });
+}
+
+function renderRadarChart() {
+  const ctx = document.getElementById('radarChart').getContext('2d');
+  if (radarChartInstance) radarChartInstance.destroy();
+
+  const records = filteredRecords;
+  if (records.length === 0) {
+    radarChartInstance = new Chart(ctx, {
+      type: 'radar',
+      data: { labels: [], datasets: [] },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+    return;
+  }
+
+  const avgHours = records.filter(r => r.hours > 0).reduce((a, r) => a + r.hours, 0) / (records.filter(r => r.hours > 0).length || 1);
+  const avgDeep = records.filter(r => r.deepsleep > 0).reduce((a, r) => a + r.deepsleep, 0) / (records.filter(r => r.deepsleep > 0).length || 1);
+  const avgCycles = records.filter(r => r.cycles > 0).reduce((a, r) => a + r.cycles, 0) / (records.filter(r => r.cycles > 0).length || 1);
+  const avgRating = records.filter(r => r.rating > 0).reduce((a, r) => a + r.rating, 0) / (records.filter(r => r.rating > 0).length || 1);
+  const consistency = calcConsistency(records);
+
+  // Normalize to 0-100 scale
+  const data = [
+    Math.min(100, (avgHours / 9) * 100),
+    avgDeep * 100,
+    Math.min(100, (avgCycles / 6) * 100),
+    (avgRating / 5) * 100,
+    consistency
+  ];
+
+  radarChartInstance = new Chart(ctx, {
+    type: 'radar',
+    data: {
+      labels: ['睡眠时长', '深度睡眠', '睡眠周期', '主观评分', '规律性'],
+      datasets: [{
+        label: '睡眠质量',
+        data: data,
+        borderColor: '#6366f1',
+        backgroundColor: 'rgba(99,102,241,0.15)',
+        pointBackgroundColor: '#6366f1',
+        pointBorderColor: '#6366f1',
+        pointHoverRadius: 6,
+        borderWidth: 2
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        r: {
+          beginAtZero: true,
+          max: 100,
+          grid: { color: 'rgba(42,58,78,0.5)' },
+          angleLines: { color: 'rgba(42,58,78,0.5)' },
+          pointLabels: { font: { size: 10 }, color: '#94a3b8' },
+          ticks: { display: false }
+        }
+      }
+    }
+  });
+}
+
+function calcConsistency(records) {
+  const withHours = records.filter(r => r.hours > 0);
+  if (withHours.length < 2) return 50;
+  const avg = withHours.reduce((a, r) => a + r.hours, 0) / withHours.length;
+  const variance = withHours.reduce((a, r) => a + Math.pow(r.hours - avg, 2), 0) / withHours.length;
+  const std = Math.sqrt(variance);
+  // Lower std = higher consistency. std of 0 = 100, std of 2+ = 0
+  return Math.max(0, Math.min(100, 100 - (std / 2) * 100));
+}
+
+function renderTimeDistChart() {
+  const ctx = document.getElementById('timeDistChart').getContext('2d');
+  if (timeDistChartInstance) timeDistChartInstance.destroy();
+
+  const records = filteredRecords.filter(r => r.from);
+  if (records.length === 0) {
+    timeDistChartInstance = new Chart(ctx, {
+      type: 'bar',
+      data: { labels: [], datasets: [] },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+    return;
+  }
+
+  // Sleep time distribution by hour
+  const sleepHours = new Array(24).fill(0);
+  const wakeHours = new Array(24).fill(0);
+
+  records.forEach(r => {
+    if (r.from) {
+      const h = parseInt(r.from.substring(11, 13));
+      if (!isNaN(h)) sleepHours[h]++;
+    }
+    if (r.to) {
+      const h = parseInt(r.to.substring(11, 13));
+      if (!isNaN(h)) wakeHours[h]++;
+    }
+  });
+
+  const labels = Array.from({ length: 24 }, (_, i) => formatTime12(`${String(i).padStart(2,'0')}:00`));
+
+  timeDistChartInstance = new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: '入睡时间',
+          data: sleepHours,
+          backgroundColor: 'rgba(99,102,241,0.6)',
+          borderColor: '#6366f1',
+          borderWidth: 1,
+          borderRadius: 3
+        },
+        {
+          label: '起床时间',
+          data: wakeHours,
+          backgroundColor: 'rgba(16,185,129,0.6)',
+          borderColor: '#10b981',
+          borderWidth: 1,
+          borderRadius: 3
+        }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: {
+        legend: { labels: { usePointStyle: true, pointStyle: 'circle', padding: 12, font: { size: 10 } } }
+      },
+      scales: {
+        x: {
+          grid: { display: false },
+          ticks: {
+            font: { size: 9 },
+            maxRotation: 0,
+            callback: function(val, idx) { return idx % 3 === 0 ? this.getLabelForValue(val) : ''; }
+          }
+        },
+        y: {
+          grid: { color: 'rgba(42,58,78,0.5)' },
+          ticks: { font: { size: 10 }, stepSize: 1 }
+        }
+      }
+    }
+  });
+}
+
+function renderStageChart() {
+  const ctx = document.getElementById('stageChart').getContext('2d');
+  if (stageChartInstance) stageChartInstance.destroy();
+
+  const records = filteredRecords.filter(r => r.timeSeries && r.timeSeries.length > 0);
+  if (records.length === 0) {
+    stageChartInstance = new Chart(ctx, {
+      type: 'doughnut',
+      data: { labels: [], datasets: [] },
+      options: { responsive: true, maintainAspectRatio: false }
+    });
+    return;
+  }
+
+  let awake = 0, rem = 0, light = 0, deep = 0;
+  records.forEach(r => {
+    r.timeSeries.forEach(d => {
+      if (d.depth <= 2) awake++;
+      else if (d.depth <= 4) rem++;
+      else if (d.depth <= 7) light++;
+      else deep++;
+    });
+  });
+
+  const total = awake + rem + light + deep || 1;
+
+  stageChartInstance = new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: ['清醒', 'REM', '浅睡', '深睡'],
+      datasets: [{
+        data: [awake, rem, light, deep],
+        backgroundColor: [
+          'rgba(249,115,22,0.8)',
+          'rgba(168,85,247,0.8)',
+          'rgba(59,130,246,0.8)',
+          'rgba(30,64,175,0.8)'
+        ],
+        borderColor: '#1a2332',
+        borderWidth: 3,
+        hoverOffset: 8
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      cutout: '60%',
+      plugins: {
+        legend: {
+          position: 'right',
+          labels: { usePointStyle: true, pointStyle: 'circle', padding: 12, font: { size: 11 } }
+        },
+        tooltip: {
+          callbacks: {
+            label: (ctx) => {
+              const pct = ((ctx.raw / total) * 100).toFixed(1);
+              return `${ctx.label}: ${pct}%`;
+            }
+          }
+        }
+      }
+    }
+  });
+}
+
+// ==================== Non-24 Sleep Rhythm Chart (D3.js Gantt) ====================
+function renderRhythmChart() {
+  const container = document.getElementById('rhythmContainer');
+  const empty = document.getElementById('rhythmEmpty');
+
+  d3.select(container).selectAll('svg').remove();
+
+  const records = filteredRecords.filter(r => r.from && r.to);
+  if (records.length === 0) {
+    if (empty) empty.style.display = '';
+    return;
+  }
+  if (empty) empty.style.display = 'none';
+
+  // Parse sleep start/end to hours (can span midnight)
+  function parseToHours(dateStr) {
+    if (!dateStr || dateStr.length < 16) return 0;
+    const h = parseInt(dateStr.substring(11, 13));
+    const m = parseInt(dateStr.substring(14, 16));
+    return h + m / 60;
+  }
+
+  function parseToDate(dateStr) {
+    if (!dateStr || dateStr.length < 10) return null;
+    return dateStr.substring(0, 10);
+  }
+
+  // Build data: each row = one sleep record
+  const data = records.map(r => {
+    const startDate = parseToDate(r.from);
+    const endDate = parseToDate(r.to);
+    let startH = parseToHours(r.from);
+    let endH = parseToHours(r.to);
+
+    // If end hour < start hour, sleep crossed midnight -> end is next day
+    let crossedMidnight = false;
+    if (endH <= startH) {
+      endH += 24;
+      crossedMidnight = true;
+    }
+
+    // Calculate sleep duration in hours
+    const duration = r.hours || (endH - startH);
+
+    return {
+      date: startDate,
+      from: r.from,
+      to: r.to,
+      startH,
+      endH,
+      duration,
+      crossedMidnight,
+      deepsleep: r.deepsleep || 0,
+      cycles: r.cycles || 0,
+      hours: r.hours || 0,
+      comment: r.comment || ''
+    };
+  }).filter(d => d.date).sort((a, b) => a.date.localeCompare(b.date));
+
+  if (data.length === 0) return;
+
+  // Dynamic height based on record count
+  const rowHeight = 22;
+  const minHeight = 200;
+  const chartHeight = Math.max(minHeight, data.length * rowHeight + 60);
+
+  const margin = { top: 30, right: 30, bottom: 40, left: 62 };
+  const width = container.clientWidth - margin.left - margin.right;
+  const height = chartHeight - margin.top - margin.bottom;
+
+  const svg = d3.select(container)
+    .append('svg')
+    .attr('width', width + margin.left + margin.right)
+    .attr('height', height + margin.top + margin.bottom)
+    .append('g')
+    .attr('transform', `translate(${margin.left},${margin.top})`);
+
+  // X scale: 0 to 30 hours (to show overnight sleep)
+  const xMax = 30;
+  const x = d3.scaleLinear().domain([0, xMax]).range([0, width]);
+
+  // Y scale: dates
+  const y = d3.scaleBand()
+    .domain(data.map(d => d.date))
+    .range([0, height])
+    .padding(0.15);
+
+  // Background grid - vertical reference lines every 6 hours
+  const refHours = [0, 3, 6, 9, 12, 15, 18, 21, 24, 27, 30];
+  svg.append('g')
+    .selectAll('line')
+    .data(refHours)
+    .enter().append('line')
+    .attr('x1', d => x(d)).attr('x2', d => x(d))
+    .attr('y1', 0).attr('y2', height)
+    .attr('stroke', (d) => d === 0 || d === 24 ? '#3a4a5e' : '#1e2d3d')
+    .attr('stroke-dasharray', (d) => d === 0 || d === 24 ? 'none' : '2,4')
+    .attr('stroke-width', (d) => d === 0 || d === 24 ? 1.5 : 0.5);
+
+  // Midnight shading (0-6 and 24-30 areas)
+  svg.append('rect')
+    .attr('x', x(0)).attr('width', x(6) - x(0)).attr('y', 0).attr('height', height)
+    .attr('fill', 'rgba(99,102,241,0.03)');
+  svg.append('rect')
+    .attr('x', x(24)).attr('width', x(30) - x(24)).attr('y', 0).attr('height', height)
+    .attr('fill', 'rgba(99,102,241,0.03)');
+
+  // X axis (12-hour format)
+  const xTicks = [0, 6, 12, 18, 24, 30];
+  const xLabels = ['上午12:00', '上午6:00', '下午12:00', '下午6:00', '上午12:00', '上午6:00'];
+  svg.append('g')
+    .attr('transform', `translate(0,${height})`)
+    .call(d3.axisBottom(x).tickValues(xTicks).tickFormat((d, i) => xLabels[i]))
+    .selectAll('text')
+    .attr('fill', '#64748b').attr('font-size', '10px');
+  svg.selectAll('.domain').attr('stroke', '#2a3a4e');
+  svg.selectAll('.tick line').attr('stroke', '#2a3a4e');
+
+  // "次日" label
+  svg.append('text')
+    .attr('x', x(27)).attr('y', height + 30)
+    .attr('text-anchor', 'middle')
+    .attr('fill', '#4a5568').attr('font-size', '9px')
+    .text('（次日）');
+
+  // X axis label
+  svg.append('text')
+    .attr('x', width / 2).attr('y', height + 38)
+    .attr('text-anchor', 'middle')
+    .attr('fill', '#64748b').attr('font-size', '10px')
+    .text('时间（小时）');
+
+  // Sleep bars
+  const barGroup = svg.selectAll('.bar-group')
+    .data(data)
+    .enter().append('g')
+    .attr('class', 'bar-group');
+
+  // Core sleep bar (main color)
+  barGroup.append('rect')
+    .attr('x', d => x(d.startH))
+    .attr('y', d => y(d.date))
+    .attr('width', d => Math.max(0, x(d.endH) - x(d.startH)))
+    .attr('height', y.bandwidth())
+    .attr('rx', 3)
+    .attr('fill', d => {
+      // Color intensity based on deep sleep percentage
+      const deepPct = d.deepsleep;
+      if (deepPct >= 0.3) return '#4f46e5'; // strong deep - indigo
+      if (deepPct >= 0.15) return '#6366f1'; // moderate - primary
+      return '#818cf8'; // light deep - lighter
+    })
+    .attr('opacity', 0.85)
+    .style('cursor', 'pointer')
+    .on('mouseover', function(event, d) {
+      d3.select(this).attr('opacity', 1);
+      // Tooltip
+      const tooltip = svg.append('g').attr('class', 'rhythm-tooltip');
+      const text = `${d.date}  ${formatTime12(d.from.substring(11,16))} → ${formatTime12(d.to.substring(11,16))}  (${d.duration.toFixed(1)}h)`;
+      const textNode = tooltip.append('text')
+        .attr('x', width / 2).attr('y', -8)
+        .attr('text-anchor', 'middle')
+        .attr('fill', '#e2e8f0').attr('font-size', '11px')
+        .attr('font-family', 'DM Sans, sans-serif')
+        .text(text);
+      const bbox = textNode.node().getBBox();
+      tooltip.insert('rect', 'text')
+        .attr('x', bbox.x - 6).attr('y', bbox.y - 3)
+        .attr('width', bbox.width + 12).attr('height', bbox.height + 6)
+        .attr('rx', 4).attr('fill', '#1e293b').attr('stroke', '#3a4a5e');
+    })
+    .on('mouseout', function() {
+      d3.select(this).attr('opacity', 0.85);
+      svg.selectAll('.rhythm-tooltip').remove();
+    })
+    .on('click', (event, d) => {
+      // Find original record and show detail
+      const original = records.find(r => r.from === d.from && r.to === d.to);
+      if (original) showDetail(original);
+    });
+
+  // Duration label inside bar (if bar is wide enough)
+  barGroup.append('text')
+    .attr('x', d => x(d.startH) + (x(d.endH) - x(d.startH)) / 2)
+    .attr('y', d => y(d.date) + y.bandwidth() / 2 + 3.5)
+    .attr('text-anchor', 'middle')
+    .attr('fill', 'rgba(255,255,255,0.9)')
+    .attr('font-size', '9px')
+    .attr('font-family', 'DM Sans, sans-serif')
+    .text(d => {
+      const barWidth = x(d.endH) - x(d.startH);
+      return barWidth > 35 ? d.duration.toFixed(1) + 'h' : '';
+    });
+
+  // Y axis date labels
+  svg.append('g')
+    .selectAll('text')
+    .data(data)
+    .enter().append('text')
+    .attr('x', -8)
+    .attr('y', d => y(d.date) + y.bandwidth() / 2 + 3.5)
+    .attr('text-anchor', 'end')
+    .attr('fill', '#94a3b8')
+    .attr('font-size', '10px')
+    .attr('font-family', 'DM Sans, sans-serif')
+    .text(d => {
+      // Show MM-DD format
+      const parts = d.date.split('-');
+      return parts[1] + '-' + parts[2];
+    });
+
+  // Y axis label
+  svg.append('text')
+    .attr('x', -50).attr('y', height / 2)
+    .attr('text-anchor', 'middle')
+    .attr('fill', '#64748b').attr('font-size', '10px')
+    .attr('transform', 'rotate(-90,-50,' + height / 2 + ')')
+    .text('日期');
+
+  // Trend line connecting sleep midpoints (to visualize phase drift)
+  if (data.length >= 3) {
+    const midPoints = data.map(d => ({
+      date: d.date,
+      midH: (d.startH + d.endH) / 2,
+      y: y(d.date) + y.bandwidth() / 2
+    }));
+
+    const line = d3.line()
+      .x(d => x(d.midH))
+      .y(d => d.y)
+      .curve(d3.curveMonotoneX);
+
+    svg.append('path')
+      .datum(midPoints)
+      .attr('fill', 'none')
+      .attr('stroke', '#f59e0b')
+      .attr('stroke-width', 1.5)
+      .attr('stroke-dasharray', '4,3')
+      .attr('opacity', 0.6)
+      .attr('d', line);
+
+    // Small dots at midpoints
+    svg.selectAll('.mid-dot')
+      .data(midPoints)
+      .enter().append('circle')
+      .attr('cx', d => x(d.midH))
+      .attr('cy', d => d.y)
+      .attr('r', 2)
+      .attr('fill', '#f59e0b')
+      .attr('opacity', 0.5);
+  }
+
+  // Title with date range
+  const firstDate = data[0]?.date || '';
+  const lastDate = data[data.length - 1]?.date || '';
+  svg.append('text')
+    .attr('x', width / 2).attr('y', -14)
+    .attr('text-anchor', 'middle')
+    .attr('fill', '#94a3b8').attr('font-size', '11px')
+    .attr('font-family', 'Space Grotesk, sans-serif')
+    .text(`${firstDate} 至 ${lastDate}（共 ${data.length} 天）`);
+}
+
+// ==================== Table ====================
+function renderTable() {
+  const tbody = document.getElementById('tableBody');
+  const records = filteredRecords;
+
+  document.getElementById('tableCount').textContent = `共 ${records.length} 条`;
+
+  if (records.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--text-muted)">暂无数据</td></tr>';
+    document.getElementById('pageInfo').textContent = '第 0 页 / 共 0 页';
+    document.getElementById('pagination').innerHTML = '';
+    return;
+  }
+
+  // Sort
+  const sorted = [...records].sort((a, b) => {
+    let va = a[sortField], vb = b[sortField];
+    if (typeof va === 'number') return (va - vb) * sortDir;
+    return String(va || '').localeCompare(String(vb || '')) * sortDir;
+  });
+
+  const totalPages = Math.ceil(sorted.length / PAGE_SIZE);
+  if (currentPage > totalPages) currentPage = totalPages;
+  const start = (currentPage - 1) * PAGE_SIZE;
+  const pageData = sorted.slice(start, start + PAGE_SIZE);
+
+  tbody.innerHTML = pageData.map(r => {
+    const date = r.from ? r.from.substring(0, 10) : '--';
+    const sleepTime = r.from ? formatTime12(r.from.substring(11, 16)) : '--';
+    const wakeTime = r.to ? formatTime12(r.to.substring(11, 16)) : '--';
+    const hours = r.hours ? r.hours.toFixed(1) : '--';
+    const deep = r.deepsleep ? (r.deepsleep * 100).toFixed(1) : '--';
+    const cycles = r.cycles || '--';
+    const rating = r.rating ? '&#9733;'.repeat(Math.round(r.rating)) + '<span style="color:var(--text-muted)">' + '&#9734;'.repeat(5 - Math.round(r.rating)) + '</span>' : '--';
+    const deepTag = r.deepsleep >= 0.2 ? '<span class="tag tag-deep">优</span>' : r.deepsleep > 0 ? '<span class="tag tag-light">低</span>' : '';
+    const ratingTag = r.rating >= 4 ? '<span class="tag tag-good">好</span>' : r.rating > 0 ? '<span class="tag tag-poor">差</span>' : '';
+
+    return `<tr class="data-row" data-id="${r.id}">
+      <td>${date}</td>
+      <td>${sleepTime}</td>
+      <td>${wakeTime}</td>
+      <td>${hours}</td>
+      <td>${deep} ${deepTag}</td>
+      <td>${cycles}</td>
+      <td><span class="rating-stars">${rating}</span> ${ratingTag}</td>
+      <td><button class="btn btn-sm btn-danger btn-delete-record" data-id="${r.id}">&#10005;</button></td>
+    </tr>`;
+  }).join('');
+
+  // Update sort headers
+  document.querySelectorAll('th[data-sort]').forEach(th => {
+    th.classList.toggle('sorted', th.dataset.sort === sortField);
+    const icon = th.querySelector('.sort-icon');
+    if (icon) icon.innerHTML = th.dataset.sort === sortField ? (sortDir === 1 ? '&#9650;' : '&#9660;') : '&#9650;';
+  });
+
+  // Pagination
+  document.getElementById('pageInfo').textContent = `第 ${currentPage} 页 / 共 ${totalPages} 页`;
+  const pag = document.getElementById('pagination');
+  let pagHtml = '';
+  if (totalPages > 1) {
+    pagHtml += `<button class="page-btn" data-page="prev" ${currentPage <= 1 ? 'disabled' : ''}>&#9664;</button>`;
+    const maxBtns = 5;
+    let startP = Math.max(1, currentPage - 2);
+    let endP = Math.min(totalPages, startP + maxBtns - 1);
+    if (endP - startP < maxBtns - 1) startP = Math.max(1, endP - maxBtns + 1);
+    for (let p = startP; p <= endP; p++) {
+      pagHtml += `<button class="page-btn ${p === currentPage ? 'active' : ''}" data-page="${p}">${p}</button>`;
+    }
+    pagHtml += `<button class="page-btn" data-page="next" ${currentPage >= totalPages ? 'disabled' : ''}>&#9654;</button>`;
+  }
+  pag.innerHTML = pagHtml;
+}
+
+// ==================== Detail Modal ====================
+function showDetail(record) {
+  if (!record) return;
+  const modal = document.getElementById('detailModal');
+  const body = document.getElementById('detailBody');
+  const title = document.getElementById('detailTitle');
+
+  const date = record.from ? record.from.substring(0, 10) : '未知日期';
+  title.textContent = `睡眠详情 - ${date}`;
+
+  const sleepTime = record.from ? formatTime12(record.from.substring(11, 16)) : '--';
+  const wakeTime = record.to ? formatTime12(record.to.substring(11, 16)) : '--';
+  const schedTime = record.sched ? formatTime12(record.sched.substring(11, 16)) : '--';
+
+  let html = `<div class="detail-grid">
+    <div class="detail-item"><div class="detail-label">入睡时间</div><div class="detail-value">${sleepTime}</div></div>
+    <div class="detail-item"><div class="detail-label">起床时间</div><div class="detail-value">${wakeTime}</div></div>
+    <div class="detail-item"><div class="detail-label">计划起床</div><div class="detail-value">${schedTime}</div></div>
+    <div class="detail-item"><div class="detail-label">睡眠时长</div><div class="detail-value">${record.hours ? record.hours.toFixed(2) + ' h' : '--'}</div></div>
+    <div class="detail-item"><div class="detail-label">深度睡眠</div><div class="detail-value">${record.deepsleep ? (record.deepsleep * 100).toFixed(1) + '%' : '--'}</div></div>
+    <div class="detail-item"><div class="detail-label">睡眠周期</div><div class="detail-value">${record.cycles || '--'}</div></div>
+    <div class="detail-item"><div class="detail-label">评分</div><div class="detail-value" style="color:var(--warning)">${record.rating ? '&#9733;'.repeat(Math.round(record.rating)) : '--'}</div></div>
+    <div class="detail-item"><div class="detail-label">打鼾</div><div class="detail-value">${record.snore || '--'}</div></div>
+    <div class="detail-item"><div class="detail-label">噪音</div><div class="detail-value">${record.noise || '--'}</div></div>
+    <div class="detail-item"><div class="detail-label">时区</div><div class="detail-value">${record.tz || '--'}</div></div>
+  </div>`;
+
+  if (record.comment) {
+    html += `<div class="detail-item" style="margin-bottom:16px"><div class="detail-label">备注</div><div class="detail-value" style="font-size:.9rem">${escapeHtml(record.comment)}</div></div>`;
+  }
+
+  // Timeline
+  if (record.timeSeries && record.timeSeries.length > 0) {
+    html += `<div class="timeline"><div class="timeline-title">睡眠阶段时间轴</div><div class="timeline-bar">`;
+    const ts = record.timeSeries;
+    const totalPts = ts.length;
+    ts.forEach(d => {
+      let color;
+      if (d.depth <= 2) color = 'var(--sleep-awake)';
+      else if (d.depth <= 4) color = 'var(--sleep-rem)';
+      else if (d.depth <= 7) color = 'var(--sleep-light)';
+      else color = 'var(--sleep-deep)';
+      const pct = (1 / totalPts) * 100;
+      html += `<div class="timeline-segment" style="width:${pct}%;background:${color}" title="${d.time}: 深度 ${d.depth}"></div>`;
+    });
+    html += `</div>`;
+    html += `<div class="timeline-labels"><span>${ts[0].time}</span><span>${ts[Math.floor(ts.length / 2)].time}</span><span>${ts[ts.length - 1].time}</span></div></div>`;
+  }
+
+  // Events
+  if (record.events && record.events.length > 0) {
+    html += `<div class="event-list"><div class="timeline-title">事件记录</div>`;
+    record.events.forEach(ev => {
+      const parts = ev.split('-');
+      const evName = parts[0] || ev;
+      const evTime = parts.slice(1).join('-') || '';
+      html += `<div class="event-item"><span class="event-time">${evTime || '--'}</span><span class="event-name">${escapeHtml(evName)}</span></div>`;
+    });
+    html += `</div>`;
+  }
+
+  body.innerHTML = html;
+  modal.classList.add('active');
+}
+
+function escapeHtml(str) {
+  const div = document.createElement('div');
+  div.textContent = str;
+  return div.innerHTML;
+}
+
+// ==================== Toast ====================
+function showToast(msg, type = 'info') {
+  const container = document.getElementById('toastContainer');
+  const toast = document.createElement('div');
+  toast.className = `toast toast-${type}`;
+  const icons = { success: '&#10003;', error: '&#10007;', info: '&#8505;' };
+  toast.innerHTML = `<span>${icons[type] || ''}</span><span>${msg}</span>`;
+  container.appendChild(toast);
+  setTimeout(() => {
+    toast.style.opacity = '0';
+    toast.style.transform = 'translateX(100%)';
+    toast.style.transition = 'all .3s';
+    setTimeout(() => toast.remove(), 300);
+  }, 3000);
+}
+
+// ==================== Confirm Dialog ====================
+let confirmCallback = null;
+
+function showConfirm(title, msg, callback) {
+  document.getElementById('confirmTitle').textContent = title;
+  document.getElementById('confirmMsg').textContent = msg;
+  confirmCallback = callback;
+  document.getElementById('confirmModal').classList.add('active');
+}
+
+// ==================== Export ====================
+function exportData() {
+  if (filteredRecords.length === 0) {
+    showToast('没有可导出的数据', 'error');
+    return;
+  }
+  const headers = ['日期', '入睡时间', '起床时间', '时长(h)', '深度睡眠(%)', '周期数', '评分', '备注'];
+  const rows = filteredRecords.map(r => [
+    r.from ? r.from.substring(0, 10) : '',
+    r.from ? r.from.substring(11, 16) : '',
+    r.to ? r.to.substring(11, 16) : '',
+    r.hours || '',
+    r.deepsleep || '',
+    r.cycles || '',
+    r.rating || '',
+    r.comment || ''
+  ]);
+
+  let csv = '\uFEFF' + headers.join(',') + '\n';
+  rows.forEach(row => {
+    csv += row.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',') + '\n';
+  });
+
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `sleep_data_${new Date().toISOString().substring(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+  showToast('数据已导出', 'success');
+}
+
+// ==================== Refresh All ====================
+async function refreshAll() {
+  await loadRecords();
+  updateKPIs();
+  renderHypnogram();
+  renderTrendChart();
+  renderRadarChart();
+  renderTimeDistChart();
+  renderStageChart();
+  renderRhythmChart();
+  renderTable();
+}
+
+// ==================== Event Listeners ====================
+function initEvents() {
+  // Upload
+  document.getElementById('btnUpload').addEventListener('click', () => {
+    document.getElementById('uploadOverlay').classList.add('active');
+  });
+  document.getElementById('btnCloseUpload').addEventListener('click', () => {
+    document.getElementById('uploadOverlay').classList.remove('active');
+  });
+  document.getElementById('btnSelectFile').addEventListener('click', () => {
+    document.getElementById('fileInput').click();
+  });
+
+  const uploadBox = document.getElementById('uploadBox');
+  uploadBox.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    uploadBox.classList.add('dragover');
+  });
+  uploadBox.addEventListener('dragleave', () => {
+    uploadBox.classList.remove('dragover');
+  });
+  uploadBox.addEventListener('drop', (e) => {
+    e.preventDefault();
+    uploadBox.classList.remove('dragover');
+    const file = e.dataTransfer.files[0];
+    if (file) handleFile(file);
+  });
+
+  document.getElementById('fileInput').addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (file) handleFile(file);
+    e.target.value = '';
+  });
+
+  // Close modals on overlay click
+  ['uploadOverlay', 'detailModal', 'confirmModal'].forEach(id => {
+    document.getElementById(id).addEventListener('click', (e) => {
+      if (e.target.id === id) {
+        document.getElementById(id).classList.remove('active');
+      }
+    });
+  });
+
+  // Detail modal close
+  document.getElementById('btnCloseDetail').addEventListener('click', () => {
+    document.getElementById('detailModal').classList.remove('active');
+  });
+
+  // Export
+  document.getElementById('btnExport').addEventListener('click', exportData);
+
+  // Clear all
+  document.getElementById('btnClearAll').addEventListener('click', () => {
+    showConfirm('清空数据', '确定要清空所有睡眠数据吗？此操作不可撤销。', async () => {
+      await clearAllRecords();
+    });
+  });
+
+  // Filter
+  document.getElementById('btnFilter').addEventListener('click', () => {
+    applyFilter();
+    updateKPIs();
+    renderHypnogram();
+    renderTrendChart();
+    renderRadarChart();
+    renderTimeDistChart();
+    renderStageChart();
+    renderRhythmChart();
+    renderTable();
+  });
+  document.getElementById('btnResetFilter').addEventListener('click', () => {
+    document.getElementById('filterFrom').value = '';
+    document.getElementById('filterTo').value = '';
+    applyFilter();
+    updateKPIs();
+    renderHypnogram();
+    renderTrendChart();
+    renderRadarChart();
+    renderTimeDistChart();
+    renderStageChart();
+    renderRhythmChart();
+    renderTable();
+  });
+
+  // Trend tabs
+  document.querySelectorAll('.trend-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.trend-tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      trendDays = parseInt(tab.dataset.days);
+      renderTrendChart();
+    });
+  });
+
+  // Table sort
+  document.querySelectorAll('th[data-sort]').forEach(th => {
+    th.addEventListener('click', () => {
+      const field = th.dataset.sort;
+      if (sortField === field) {
+        sortDir *= -1;
+      } else {
+        sortField = field;
+        sortDir = -1;
+      }
+      renderTable();
+    });
+  });
+
+  // Table row click
+  document.getElementById('tableBody').addEventListener('click', (e) => {
+    const deleteBtn = e.target.closest('.btn-delete-record');
+    if (deleteBtn) {
+      e.stopPropagation();
+      const id = deleteBtn.dataset.id;
+      showConfirm('删除记录', '确定要删除这条睡眠记录吗？', async () => {
+        await deleteRecord(id);
+      });
+      return;
+    }
+    const row = e.target.closest('.data-row');
+    if (row) {
+      const record = filteredRecords.find(r => r.id === row.dataset.id);
+      if (record) showDetail(record);
+    }
+  });
+
+  // Pagination
+  document.getElementById('pagination').addEventListener('click', (e) => {
+    const btn = e.target.closest('.page-btn');
+    if (!btn || btn.disabled) return;
+    const page = btn.dataset.page;
+    if (page === 'prev') currentPage--;
+    else if (page === 'next') currentPage++;
+    else currentPage = parseInt(page);
+    renderTable();
+  });
+
+  // Confirm dialog
+  document.getElementById('btnConfirmOk').addEventListener('click', async () => {
+    document.getElementById('confirmModal').classList.remove('active');
+    if (confirmCallback) { await confirmCallback(); confirmCallback = null; }
+  });
+  document.getElementById('btnConfirmCancel').addEventListener('click', () => {
+    document.getElementById('confirmModal').classList.remove('active');
+    confirmCallback = null;
+  });
+  document.getElementById('btnCloseConfirm').addEventListener('click', () => {
+    document.getElementById('confirmModal').classList.remove('active');
+    confirmCallback = null;
+  });
+
+  // Resize handler for hypnogram
+  let resizeTimer;
+  window.addEventListener('resize', () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => renderHypnogram(), 250);
+  });
+}
+
+// ==================== File Handler ====================
+function handleFile(file) {
+  if (!file.name.endsWith('.csv')) {
+    showToast('请选择CSV文件', 'error');
+    return;
+  }
+
+  const progress = document.getElementById('uploadProgress');
+  const fill = document.getElementById('progressFill');
+  const text = document.getElementById('progressText');
+
+  progress.style.display = 'block';
+  fill.style.width = '10%';
+  text.textContent = '读取文件中...';
+
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    fill.style.width = '30%';
+    text.textContent = '解析CSV数据...';
+
+    setTimeout(() => {
+      try {
+        const records = parseSleepCSV(e.target.result);
+        fill.style.width = '70%';
+        text.textContent = `解析完成，发现 ${records.length} 条记录`;
+
+        if (records.length === 0) {
+          showToast('未能解析出有效记录，请检查文件格式', 'error');
+          progress.style.display = 'none';
+          return;
+        }
+
+        setTimeout(async () => {
+          fill.style.width = '90%';
+          text.textContent = '保存数据中...';
+          await importRecords(records);
+          fill.style.width = '100%';
+          text.textContent = '导入完成！';
+
+          setTimeout(() => {
+            document.getElementById('uploadOverlay').classList.remove('active');
+            progress.style.display = 'none';
+            fill.style.width = '0%';
+          }, 800);
+        }, 200);
+      } catch (err) {
+        console.error('Parse error:', err);
+        showToast('解析失败: ' + err.message, 'error');
+        progress.style.display = 'none';
+      }
+    }, 100);
+  };
+  reader.onerror = () => {
+    showToast('文件读取失败', 'error');
+    progress.style.display = 'none';
+  };
+  reader.readAsText(file);
+}
+
+// ==================== Init ====================
+async function init() {
+  try {
+    await openDB();
+    initEvents();
+    await refreshAll();
+  } catch (err) {
+    console.error('Init error:', err);
+    showToast('初始化失败: ' + err.message, 'error');
+  }
+}
+
+document.addEventListener('DOMContentLoaded', init);
+</script>
+</body>
+</html>
