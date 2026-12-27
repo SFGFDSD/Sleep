@@ -312,6 +312,18 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
 .tagtbl td,.tagtbl th{padding:7px 10px}
 .empty-mini{padding:30px;text-align:center;color:var(--tx3);font-size:13px}
 
+/* ---------- 中文时段 ---------- */
+.pill.tod{background:var(--bg4);color:var(--tx2);font-weight:600}
+.todlist{display:flex;flex-direction:column;gap:2px}
+.todrow{display:grid;grid-template-columns:96px 1fr 72px;align-items:center;gap:10px;padding:6px 8px;border:1px solid transparent;border-radius:8px;background:none;color:var(--tx);text-align:left;width:100%}
+.todrow:hover{background:var(--bg2)}
+.todrow.on{background:var(--acbg);border-color:color-mix(in srgb,var(--ac) 45%,transparent)}
+.todrow .tl{font-weight:600;font-size:13px;white-space:nowrap}
+.todrow .tl small{color:var(--tx3);font-weight:400;margin-left:6px;font-size:11px}
+.todrow .tbar{display:flex;gap:2px;height:12px;border-radius:6px;background:var(--bg3);overflow:hidden}
+.todrow .tbar i{display:block;height:100%}
+.todrow .tv{text-align:right;font-size:12.5px;color:var(--tx2);white-space:nowrap}
+.todrow .tv small{color:var(--tx3);margin-left:5px;font-size:11px}
 @media (max-width:1100px){.kpis{grid-template-columns:repeat(2,1fr)}.g4{grid-template-columns:1fr 1fr}.g3{grid-template-columns:1fr 1fr}.side{grid-template-columns:1fr}.hero{grid-template-columns:1fr}}
 @media (max-width:760px){
   .toasts{bottom:84px;width:calc(100vw - 24px)}.toast{max-width:100%}
@@ -365,6 +377,7 @@ table.t{width:100%;border-collapse:separate;border-spacing:0;font-size:13px}
       <div class="fgrid">
         <div class="fg"><label class="t">时长（小时）</label><div class="row"><input type="number" id="fDurMin" step="0.5" min="0" placeholder="最短"><span class="muted">—</span><input type="number" id="fDurMax" step="0.5" min="0" placeholder="最长"></div></div>
         <div class="fg"><label class="t">入睡时刻（可跨午夜，如 22 → 4）</label><div class="row"><select id="fOnA"></select><span class="muted">→</span><select id="fOnB"></select></div></div>
+        <div class="fg" style="grid-column:1/-1"><label class="t">入睡时段（中文时段 · 点击选择，多选为“任一”）</label><div class="tagpick" id="fTod"></div></div>
         <div class="fg"><label class="t">深睡比例（%）</label><div class="row"><input type="number" id="fDeepMin" min="0" max="100" placeholder="最低"><span class="muted">—</span><input type="number" id="fDeepMax" min="0" max="100" placeholder="最高"></div></div>
         <div class="fg"><label class="t">星期（按入睡日）</label><div class="wk" id="fWk"></div></div>
         <div class="fg"><label class="t">备注 / 标签包含</label><input type="search" id="fText" placeholder="如：吵醒、#home、午睡" style="width:100%"></div>
@@ -444,9 +457,23 @@ const dayDate = dn => new Date(dn * D);
 const dnStr = dn => { const d = dayDate(dn); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`; };
 const strDn = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? Math.floor(Date.UTC(+m[1], +m[2] - 1, +m[3]) / D) : null; };
 const todayDn = () => dayNo(Date.now(), -new Date().getTimezoneOffset());
-function fH(h) { /* clock hour float → "HH:MM" */
+/* 中文时段：把一天切成 8 段，用于 12 小时制显示、筛选与统计 */
+const TOD = [
+  { k: 'lingchen', l: '凌晨', s: 0,  e: 5  },  // 00–05
+  { k: 'qingchen', l: '清晨', s: 5,  e: 7  },  // 05–07
+  { k: 'shangwu',  l: '上午', s: 7,  e: 11 },  // 07–11
+  { k: 'zhongwu',  l: '中午', s: 11, e: 13 },  // 11–13
+  { k: 'xiawu',    l: '下午', s: 13, e: 17 },  // 13–17
+  { k: 'bangwan',  l: '傍晚', s: 17, e: 19 },  // 17–19
+  { k: 'wanshang', l: '晚上', s: 19, e: 23 },  // 19–23
+  { k: 'shenye',   l: '深夜', s: 23, e: 24 }   // 23–24
+];
+const todIdx = h => { h = mod(h, 24); const i = TOD.findIndex(t => h >= t.s && h < t.e); return i < 0 ? TOD.length - 1 : i; };
+const todName = h => TOD[todIdx(h)].l;
+const todSpan = i => `${pad(TOD[i].s)}–${pad(TOD[i].e)} 点`;
+function fH(h) { /* clock hour float → "HH:MM"（12 小时制带中文时段词：凌晨 / 清晨 / 上午 / 中午 / 下午 / 傍晚 / 晚上 / 深夜） */
   h = mod(h, 24); let hh = Math.floor(h), mm = Math.round((h - hh) * 60); if (mm === 60) { mm = 0; hh = (hh + 1) % 24; }
-  if (SET.h12) { const ap = hh < 12 ? '上午' : '下午'; return `${ap}${(hh % 12) || 12}:${pad(mm)}`; }
+  if (SET.h12) return `${todName(h)}${(hh % 12) || 12}:${pad(mm)}`;
   return `${pad(hh)}:${pad(mm)}`;
 }
 const fT = (ms, off) => fH(clockH(ms, off));
@@ -813,6 +840,13 @@ function insights(A, fc) {
   // daytime vs night duration
   const day = A.mains.filter(r => inWin(r.mid, 9, 18)), night = A.mains.filter(r => inWin(r.mid, 0, 7) || inWin(r.mid, 21, 24));
   if (day.length >= 5 && night.length >= 5) { const a = mean(day.map(r => r.slH)), b = mean(night.map(r => r.slH)); if (Math.abs(a - b) > 0.4) out.push({ t: a < b ? 'w' : '', i: 'sun', h: `白天睡（中点 9–18 点）平均 <b>${fDur(a)}</b>，夜间睡平均 <b>${fDur(b)}</b>，${a < b ? '白天睡眠明显更短' : '白天睡眠反而更长'}。` }); }
+  // 中文时段：主睡眠最常在哪个时段入睡
+  if (A.mains.length >= 3) {
+    const cn = TOD.map(() => 0); A.mains.forEach(r => cn[todIdx(r.on)]++);
+    let bi = 0; cn.forEach((v, i) => { if (v > cn[bi]) bi = i; });
+    const sh = cn[bi] / A.mains.length;
+    if (sh >= 0.2) out.push({ t: '', i: 'clock', h: `主睡眠最常在<b>${TOD[bi].l}</b>入睡：<b>${cn[bi]}</b> 次，占主睡眠的 <b>${Math.round(sh * 100)}%</b>（${todSpan(bi)}）；一天里均匀分布的话每段只占 12.5%。` });
+  }
   return out;
 }
 
@@ -1165,13 +1199,14 @@ const I = {
   ca: ic('<rect x="3" y="4.5" width="18" height="16" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/>'),
   re: ic('<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>'),
   drift: ic('<path d="M3 17l6-6 4 4 8-8M15 7h6v6"/>'), ok: ic('<path d="M20 6 9 17l-5-5"/>'), loop: ic('<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>'), trend: ic('<path d="M3 12h4l3-8 4 16 3-8h4"/>'),
+  clock: ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
   moon: ic('<path d="M20.5 14.6A8.5 8.5 0 0 1 9.4 3.5a8.5 8.5 0 1 0 11.1 11.1z"/>'), bed: ic('<path d="M3 18v-6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v6M3 14h18M7 10V7"/>'), nap: ic('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'), sun: ic('<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.4 1.4M17.6 17.6 19 19M5 19l1.4-1.4M17.6 6.4 19 5"/>'),
   x: ic('<path d="M18 6 6 18M6 6l12 12"/>'), l: ic('<path d="m15 18-6-6 6-6"/>'), r: ic('<path d="m9 18 6-6-6-6"/>'), dl: ic('<path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>'), img: ic('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/>'), trash: ic('<path d="M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14"/>'), file: ic('<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/>'), up: ic('<path d="M12 19V5M5 12l7-7 7 7"/>'), down: ic('<path d="M12 5v14M5 12l7 7 7-7"/>'), eye: ic('<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>')
 };
 const TABS = [['ov', '总览'], ['rh', '节律图'], ['ph', '相位与预测'], ['st', '统计'], ['ca', '日历'], ['re', '记录']];
 
 /* ================= state ================= */
-const FLT_DEF = { preset: 'all', from: null, to: null, kind: 'all', durMin: '', durMax: '', onA: '', onB: '', deepMin: '', deepMax: '', wk: [], text: '', tags: [], hyp: false, showEx: false };
+const FLT_DEF = { preset: 'all', from: null, to: null, kind: 'all', durMin: '', durMax: '', onA: '', onB: '', deepMin: '', deepMax: '', wk: [], tod: [], text: '', tags: [], hyp: false, showEx: false };
 const S = {
   all: [], F: [], A: null, fc: null, tab: localStorage.getItem('sa.tab') || 'ov',
   flt: Object.assign({}, FLT_DEF, JSON.parse(localStorage.getItem('sa.flt') || '{}')),
@@ -1211,6 +1246,7 @@ function applyFilter() {
     if (r.ex && !f.showEx) return false;
     if (a != null && r.dn < a) return false; if (b != null && r.dn > b) return false;
     if (f.kind !== 'all' && r.kind !== f.kind) return false;
+    if (f.tod.length && !f.tod.includes(todIdx(r.on))) return false;
     if (r.hours < dMin || r.hours > dMax) return false;
     if (f.onA !== '' && f.onB !== '' && !inWin(r.on, +f.onA, +f.onB)) return false;
     if (pMin != null && !(r.deepP >= pMin)) return false; if (pMax != null && !(r.deepP <= pMax)) return false;
@@ -1221,7 +1257,7 @@ function applyFilter() {
     return true;
   });
   S.A = analyze(S.F, S.Fr); S.fc = forecast(S.A, 30);
-  S.attrF = f.kind !== 'all' || f.durMin !== '' || f.durMax !== '' || (f.onA !== '' && f.onB !== '') || f.deepMin !== '' || f.deepMax !== '' || f.wk.length || f.text || f.tags.length || f.hyp;
+  S.attrF = f.kind !== 'all' || f.durMin !== '' || f.durMax !== '' || (f.onA !== '' && f.onB !== '') || f.deepMin !== '' || f.deepMax !== '' || f.wk.length || (f.tod || []).length || f.text || f.tags.length || f.hyp;
   if (S.A.n) { const x5 = asleepSeries(S.Fr, 5, S.A); S.A.sri24 = sri(x5, 288); S.A.sriTau = S.A.tau ? sri(x5, Math.round(S.A.tau * 12)) : NaN; }
   S.pg = null; S.sel.clear();
   saveFlt(); renderFilterBar(); TABS.forEach(t => S.dirty[t[0]] = true); render();
@@ -1247,9 +1283,10 @@ function initFilterBar() {
   $('#fHyp').onchange = e => { S.flt.hyp = e.target.checked; applyFilter(); };
   $('#fShowEx').onchange = e => { S.flt.showEx = e.target.checked; applyFilter(); };
   $('#fTags').onclick = e => { const t = e.target.closest('[data-t]'); if (!t) return; const v = t.dataset.t; S.flt.tags = S.flt.tags.includes(v) ? S.flt.tags.filter(x => x !== v) : [...S.flt.tags, v]; applyFilter(); };
+  $('#fTod').onclick = e => { const t = e.target.closest('[data-t]'); if (!t) return; const v = +t.dataset.t; S.flt.tod = S.flt.tod.includes(v) ? S.flt.tod.filter(x => x !== v) : [...S.flt.tod, v]; applyFilter(); };
   $('#bMoreF').onclick = () => $('#fPanel').classList.toggle('on');
   $('#bResetF').onclick = () => { S.flt = Object.assign({}, FLT_DEF); applyFilter(); };
-  $('#fChips').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const k = b.dataset.c; if (k === 'date') { S.flt.preset = 'all'; } else if (k === 'dur') { S.flt.durMin = S.flt.durMax = ''; } else if (k === 'on') { S.flt.onA = S.flt.onB = ''; } else if (k === 'deep') { S.flt.deepMin = S.flt.deepMax = ''; } else if (k === 'tag') S.flt.tags = S.flt.tags.filter(t => t !== b.dataset.v); else if (k === 'wk') S.flt.wk = []; else if (k === 'text') S.flt.text = ''; else if (k === 'hyp') S.flt.hyp = false; else if (k === 'kind') S.flt.kind = 'all'; else if (k === 'ex') S.flt.showEx = false; applyFilter(); };
+  $('#fChips').onclick = e => { const b = e.target.closest('[data-c]'); if (!b) return; const k = b.dataset.c; if (k === 'date') { S.flt.preset = 'all'; } else if (k === 'dur') { S.flt.durMin = S.flt.durMax = ''; } else if (k === 'on') { S.flt.onA = S.flt.onB = ''; } else if (k === 'deep') { S.flt.deepMin = S.flt.deepMax = ''; } else if (k === 'tag') S.flt.tags = S.flt.tags.filter(t => t !== b.dataset.v); else if (k === 'wk') S.flt.wk = []; else if (k === 'text') S.flt.text = ''; else if (k === 'hyp') S.flt.hyp = false; else if (k === 'kind') S.flt.kind = 'all'; else if (k === 'tod') S.flt.tod = []; else if (k === 'ex') S.flt.showEx = false; applyFilter(); };
 }
 function renderFilterBar() {
   const f = S.flt; const [a, b] = rangeOf();
@@ -1264,8 +1301,12 @@ function renderFilterBar() {
   const tc = {}; S.all.forEach(r => r.tags.forEach(t => tc[t] = (tc[t] || 0) + 1));
   const tl = Object.entries(tc).sort((x, y) => y[1] - x[1]);
   $('#fTags').innerHTML = tl.length ? tl.map(([t, n]) => `<button class="tg ${f.tags.includes(t) ? 'on' : ''}" data-t="${esc(t)}">${esc(t)}<small>${n}</small></button>`).join('') : '<span class="muted small">备注中没有 #标签</span>';
+  const tdc = TOD.map(() => 0); S.all.forEach(r => { const i = todIdx(r.on); if (i >= 0) tdc[i]++; });
+  if (!Array.isArray(f.tod)) f.tod = [];
+  $('#fTod').innerHTML = TOD.map((t, i) => `<button class="tg ${f.tod.includes(i) ? 'on' : ''}" data-t="${i}" title="入睡时刻 ${todSpan(i)}">${t.l}<small>${tdc[i]}</small></button>`).join('');
   const ch = [];
   if (f.kind !== 'all') ch.push(['kind', f.kind === 'main' ? '仅主睡眠' : '仅小睡']);
+  if (f.tod.length) ch.push(['tod', '时段：' + f.tod.slice().sort((a, b) => a - b).map(i => TOD[i].l).join('/')]);
   if (f.durMin !== '' || f.durMax !== '') ch.push(['dur', `时长 ${f.durMin || 0}–${f.durMax || '∞'} h`]);
   if (f.onA !== '' && f.onB !== '') ch.push(['on', `入睡 ${pad(f.onA)}–${pad(f.onB)} 点`]);
   if (f.deepMin !== '' || f.deepMax !== '') ch.push(['deep', `深睡 ${f.deepMin || 0}–${f.deepMax || 100}%`]);
@@ -1319,8 +1360,8 @@ function rawLines(r) {
 }
 function exportSAA(list, name) { if (!list.length) return toast('没有可导出的记录', 'err'); download(name, list.slice().sort((a, b) => b.start - a.start).map(r => rawLines(r).join('\n')).join('\n') + '\n', 'text/csv'); toast(`已导出 ${list.length} 条（Sleep as Android 原始格式）`, 'ok'); }
 function exportSummary(list) {
-  const hd = ['日期', '星期', '入睡', '起床', '在床时长(h)', '实际睡眠(h)', '类型', '深睡%', '深睡(h)', '浅睡(h)', 'REM(h)', '清醒(h)', '周期数', '清醒次数', '平均光照(lux)', '时区', '备注', '标签', '已排除', 'Id'];
-  const rows = list.map(r => [dnStr(r.dn), '周' + WK[r.wd], fT(r.start, r.off), fT(r.end, r.off), r.hours.toFixed(3), r.slH.toFixed(3), r.kind === 'nap' ? '小睡' : '主睡眠', fN(r.deepP, 1), r.tot.deep.toFixed(2), r.tot.light.toFixed(2), r.tot.rem.toFixed(2), r.tot.awake.toFixed(2), r.cycles > 0 ? r.cycles : '', r.awN, isFinite(r.luxAvg) ? r.luxAvg.toFixed(1) : '', r.tz, r.comment, r.tags.join(' '), r.ex ? '是' : '', r.id]);
+  const hd = ['日期', '星期', '入睡', '起床', '在床时长(h)', '实际睡眠(h)', '类型', '深睡%', '深睡(h)', '浅睡(h)', 'REM(h)', '清醒(h)', '周期数', '清醒次数', '平均光照(lux)', '时区', '备注', '标签', '入睡时段', '起床时段', '已排除', 'Id'];
+  const rows = list.map(r => [dnStr(r.dn), '周' + WK[r.wd], fT(r.start, r.off), fT(r.end, r.off), r.hours.toFixed(3), r.slH.toFixed(3), r.kind === 'nap' ? '小睡' : '主睡眠', fN(r.deepP, 1), r.tot.deep.toFixed(2), r.tot.light.toFixed(2), r.tot.rem.toFixed(2), r.tot.awake.toFixed(2), r.cycles > 0 ? r.cycles : '', r.awN, isFinite(r.luxAvg) ? r.luxAvg.toFixed(1) : '', r.tz, r.comment, r.tags.join(' '), todName(r.on), todName(r.wk), r.ex ? '是' : '', r.id]);
   download('睡眠汇总.csv', '\ufeff' + [hd, ...rows].map(csvLine).join('\r\n'), 'text/csv'); toast(`已导出汇总表 ${list.length} 行`, 'ok');
 }
 function exportJSON(list) { download('sleep-data.json', JSON.stringify(list.map(r => ({ id: r.id, start: new Date(r.start).toISOString(), end: new Date(r.end).toISOString(), tz: r.tz, hours: r.hours, sleepHours: r.slH, kind: r.kind, deepPct: r.deepP, cycles: r.cycles, comment: r.comment, tags: r.tags, excluded: r.ex, stages: r.segs.map(s => ({ s: new Date(s.s).toISOString(), e: new Date(s.e).toISOString(), k: s.k || 'unknown' })), actigraphy: r.acti, events: r.ev.map(e => ({ t: new Date(e[0]).toISOString(), type: e[1], value: e[2] })) })), null, 1), 'application/json'); }
@@ -1349,7 +1390,7 @@ function openRec(r) {
     <div class="sp"></div><button class="ib" data-close title="关闭 (Esc)">${I.x}</button></div>
   <div class="db">
     <div class="dstats">
-      ${[['在床时长', fDur(r.hours)], ['实际睡眠', fDur(r.slH)], ['深睡比例', isFinite(r.deepP) ? fN(r.deepP, 0) + '%' : '—'], ['周期数', r.cycles > 0 ? r.cycles : '—'], ['入睡', fT(r.start, r.off)], ['起床', fT(r.end, r.off)], ['清醒次数', r.hasHyp ? r.awN : '—'], ['REM 比例', isFinite(r.remP) ? fN(r.remP, 0) + '%' : '—']].map(([l, v]) => `<div class="ds"><div class="l">${l}</div><div class="v num">${v}</div></div>`).join('')}
+      ${[['在床时长', fDur(r.hours)], ['实际睡眠', fDur(r.slH)], ['深睡比例', isFinite(r.deepP) ? fN(r.deepP, 0) + '%' : '—'], ['周期数', r.cycles > 0 ? r.cycles : '—'], ['入睡', fT(r.start, r.off)], ['起床', fT(r.end, r.off)], ['入睡时段', todName(r.on)], ['起床时段', todName(r.wk)], ['清醒次数', r.hasHyp ? r.awN : '—'], ['REM 比例', isFinite(r.remP) ? fN(r.remP, 0) + '%' : '—']].map(([l, v]) => `<div class="ds"><div class="l">${l}</div><div class="v num">${v}</div></div>`).join('')}
     </div>
     <div class="dsec">睡眠图 · 体动${r.noiseArr ? ' · 噪音' : ''}<span class="sp"></span><div class="lgd">${['deep', 'light', 'rem', 'awake'].map(k => `<span><i style="background:${C[k]}"></i>${STAGE_NAME[k]}</span>`).join('')}<span><i style="background:${C.ac}"></i>体动</span>${r.noiseArr ? `<span><i style="background:${C.warn}"></i>噪音</span>` : ''}</div></div>
     <div class="card" style="padding:10px"><canvas class="cv" id="dHyp"></canvas></div>
@@ -1391,7 +1432,7 @@ function openSettings() {
     <label>目标睡眠时长</label><div class="flex"><input type="number" id="sTar" step="0.25" min="4" max="12" value="${SET.target}" style="width:90px"> 小时</div>
     <label>理想作息窗口</label><div class="flex"><select id="sWa">${Array.from({ length: 24 }, (_, h) => `<option ${h === SET.winA ? 'selected' : ''} value="${h}">${pad(h)}:00</option>`).join('')}</select>→<select id="sWb">${Array.from({ length: 24 }, (_, h) => `<option ${h === SET.winB ? 'selected' : ''} value="${h}">${pad(h)}:00</option>`).join('')}</select></div><div class="h">用于预测“何时回到夜间作息”，并在节律图中以绿色背景标出</div>
     <label>预测拟合窗口</label><div class="flex"><input type="number" id="sFit" min="7" max="120" value="${SET.fitDays}" style="width:90px"> 天</div><div class="h">用最近 N 天的主睡眠估算当前周期并预测</div>
-    <label>时间格式</label><div class="seg" id="sH12"><button data-v="0" class="${SET.h12 ? '' : 'on'}">24 小时</button><button data-v="1" class="${SET.h12 ? 'on' : ''}">12 小时</button></div>
+    <label>时间格式</label><div class="seg" id="sH12"><button data-v="0" class="${SET.h12 ? '' : 'on'}">24 小时</button><button data-v="1" class="${SET.h12 ? 'on' : ''}">12 小时 · 时段词</button></div><div class="h">12 小时制用中文时段词显示：凌晨(0–5) / 清晨(5–7) / 上午(7–11) / 中午(11–13) / 下午(13–17) / 傍晚(17–19) / 晚上(19–23) / 深夜(23–24)，例如「晚上11:30」</div>
     <label>显示时区</label><div class="seg" id="sTz"><button data-v="rec" class="${SET.tz === 'rec' ? 'on' : ''}">记录所在时区</button><button data-v="local" class="${SET.tz === 'local' ? 'on' : ''}">本机时区</button></div><div class="h">出行跨时区时，“记录所在时区”保留当时的当地时间</div>
   </div>
   <div class="mf"><button class="btn" data-x>取消</button><button class="btn pri" data-ok>保存</button></div>`, b => {
@@ -1637,6 +1678,7 @@ function renderSt(v) {
   v.innerHTML = `
   <div class="grid g2">
     ${card('时长分布', '<div class="chart" id="stHist"></div>', { hint: '每 30 分钟一档 · 绿线为目标', png: '时长分布', tools: `<div class="lgd"><span><i style="background:${C.main}"></i>主睡眠</span><span><i style="background:${C.nap}"></i>小睡</span></div>` })}
+    ${card('入睡时段分布', '<div id="stTod"></div>', { help: '按入睡时刻把每次睡眠归入 8 个中文时段：凌晨 0–5 · 清晨 5–7 · 上午 7–11 · 中午 11–13 · 下午 13–17 · 傍晚 17–19 · 晚上 19–23 · 深夜 23–24 点。柱长 = 次数占比；点击某一行即可按该时段筛选。', hint: '横条 = 次数 · 点击可筛选' })}
     ${card('入睡 / 起床时刻（24 小时玫瑰图）', '<div class="flex wrap" style="gap:16px;align-items:center"><div id="stRose" style="flex:1;min-width:240px"></div><div id="stRoseTx" style="width:200px" class="small"></div></div>', { png: '时刻分布', tools: seg('roseK', [['on', '入睡'], ['wk', '起床'], ['mid', '中点'], ['both', '入睡+起床']], u.roseK) })}
     ${card('入睡时刻 × 睡眠时长', '<div class="chart" id="stSc"></div>', { help: '不同时刻入睡时睡得多久。N24 患者常见：在白天入睡时睡眠更短、更碎。折线为每 2 小时的平均值。', png: '入睡时刻与时长' })}
     ${card('阶段构成', '<div class="chart" id="stStack"></div>', { hint: `${hyp.length} 条有睡眠图`, png: '阶段构成', tools: seg('stkW', [['w', '按周平均'], ['n', '逐次']], u.stkW || 'w') + `<div class="lgd">${['deep', 'light', 'rem', 'awake'].map(k => `<span><i style="background:${C[k]}"></i>${STAGE_NAME[k]}</span>`).join('')}</div>` })}
@@ -1663,6 +1705,17 @@ function renderSt(v) {
   const series = rk === 'both' ? [{ vals: ms.map(r => r.on), c: C.light, l: '入睡' }, { vals: ms.map(r => r.wk), c: C.awake, l: '起床' }] : [{ vals: ms.map(r => r[rk]), c: rk === 'on' ? C.light : rk === 'wk' ? C.awake : C.ac, l: { on: '入睡', wk: '起床', mid: '中点' }[rk] }];
   rose($('#stRose'), series, { size: 320, center: `${ms.length} 次` });
   $('#stRoseTx').innerHTML = series.map(se => { const c = circ(se.vals); return `<div style="margin-bottom:12px"><div class="flex"><i style="width:10px;height:10px;border-radius:3px;background:${se.c};display:inline-block"></i><b>${se.l}</b></div><div class="muted">圆周均值 <b class="num" style="color:var(--tx)">${fH(c.m)}</b></div><div class="muted">集中度 R <b class="num" style="color:var(--tx)">${c.R.toFixed(2)}</b></div><div class="muted">${c.R < .3 ? '几乎均匀分布在 24 小时内——典型的自由运行特征' : c.R < .6 ? '有一定集中趋势' : '高度集中'}</div></div>`; }).join('') + '<div class="muted">仅主睡眠。外圈越长 = 该时段次数越多；指针方向为均值，长度为集中度。</div>';
+  // time-of-day distribution (onset)
+  const tb = TOD.map((t, i) => { const rs = L0.filter(r => todIdx(r.on) === i); const m = rs.filter(r => r.kind === 'main').length, n = rs.length - m; return { t, i, rs, m, n, tot: rs.length, avg: mean(rs.map(r => r.slH)) }; });
+  const tmax = Math.max(1, ...tb.map(b => b.tot));
+  const tbest = tb.reduce((a, b) => b.tot > a.tot ? b : a, tb[0]);
+  const tsel = (S.flt.tod || []);
+  $('#stTod').innerHTML = `<div class="todlist">${tb.map(b => `<button class="todrow ${tsel.includes(b.i) ? 'on' : ''}" data-i="${b.i}" title="点击按「${b.t.l}（${todSpan(b.i)}）」筛选">
+    <span class="tl">${b.t.l}<small>${pad(b.t.s)}–${pad(b.t.e)}</small></span>
+    <span class="tbar">${b.m ? `<i style="width:${b.m / tmax * 100}%;background:${C.main}"></i>` : ''}${b.n ? `<i style="width:${b.n / tmax * 100}%;background:${C.nap}"></i>` : ''}</span>
+    <span class="tv num">${b.tot}<small>${L0.length ? Math.round(b.tot / L0.length * 100) : 0}%</small></span></button>`).join('')}</div>
+    <div class="flex small muted mt" style="justify-content:space-between;flex-wrap:wrap"><span>${L0.length ? `最常在<b style="color:var(--tx)">${tbest.t.l}</b>入睡：${tbest.tot} 次（${Math.round(tbest.tot / L0.length * 100)}%），平均睡 ${fDur(tbest.avg)}` : ''}</span><span><i style="display:inline-block;width:9px;height:9px;background:${C.main};border-radius:2px"></i> 主睡眠 <i style="display:inline-block;width:9px;height:9px;background:${C.nap};border-radius:2px"></i> 小睡</span></div>`;
+  $$('#stTod .todrow').forEach(btn => btn.onclick = () => { const i = +btn.dataset.i; S.flt.tod = S.flt.tod.includes(i) ? S.flt.tod.filter(x => x !== i) : [i]; applyFilter(); });
   // scatter onset x duration
   const sbins = Array.from({ length: 12 }, (_, i) => { const w = L0.filter(r => r.kind === 'main' && r.on >= i * 2 && r.on < i * 2 + 2); return { x: i * 2 + 1, v: w.length >= 2 ? mean(w.map(r => r.slH)) : NaN, n: w.length }; });
   const smx = Math.max(...L0.map(r => r.slH)) + .5;
@@ -1766,7 +1819,7 @@ function renderCa(v) {
 }
 
 /* ---------- records ---------- */
-const RE_COLS = [['start', '日期 / 入睡'], ['end', '起床'], ['hours', '时长'], ['slH', '实际睡眠'], ['kind', '类型'], [null, '睡眠分布（0–24 点）'], ['deepP', '深睡%'], ['cycles', '周期'], ['awN', '清醒'], ['comment', '备注']];
+const RE_COLS = [['start', '日期 / 入睡'], ['end', '起床'], ['hours', '时长'], ['slH', '实际睡眠'], ['kind', '类型'], [null, '时段'], [null, '睡眠分布（0–24 点）'], ['deepP', '深睡%'], ['cycles', '周期'], ['awN', '清醒'], ['comment', '备注']];
 function renderRe(v) {
   const u = S.ui; if (!S.all.length) { v.innerHTML = noData(); return; }
   const q = u.reQ.trim().toLowerCase();
@@ -1784,9 +1837,10 @@ function renderRe(v) {
   <tbody>${pr.map(r => `<tr data-id="${r.id}" class="${S.sel.has(r.id) ? 'sel' : ''} ${r.ex ? 'ex' : ''}"><td><input type="checkbox" data-s ${S.sel.has(r.id) ? 'checked' : ''}></td>
     <td><b class="num">${fD(r.dn, { y: 1 })}</b> <span class="muted small">周${WK[r.wd]}</span> <span class="num">${fT(r.start, r.off)}</span></td><td class="num">${fT(r.end, r.off)}</td><td class="num">${fDur(r.hours)}</td><td class="num">${fDur(r.slH)}</td>
     <td><span class="pill ${r.kind}">${r.kind === 'nap' ? '小睡' : '主睡眠'}</span>${r.manual ? ' <span class="pill man">手动</span>' : ''}</td>
+    <td><span class="pill tod" title="入睡时段 ${todSpan(todIdx(r.on))}">${todName(r.on)}</span></td>
     <td><span class="minibar">${dayBar(r)}</span></td>
     <td class="num">${isFinite(r.deepP) ? fN(r.deepP, 0) + '%' : '—'}</td><td class="num">${r.cycles > 0 ? r.cycles : '—'}</td><td class="num">${r.hasHyp ? r.awN : '—'}</td>
-    <td class="c" title="${esc(r.comment)}">${r.tags.map(t => `<span class="tagc">${esc(t)}</span>`).join('')}${esc(r.comment.replace(TAG_RE, '').trim())}</td></tr>`).join('') || `<tr><td colspan="11">${noData()}</td></tr>`}</tbody></table></div>
+    <td class="c" title="${esc(r.comment)}">${r.tags.map(t => `<span class="tagc">${esc(t)}</span>`).join('')}${esc(r.comment.replace(TAG_RE, '').trim())}</td></tr>`).join('') || `<tr><td colspan="12">${noData()}</td></tr>`}</tbody></table></div>
   <div class="pager"><span>第 ${u.rePage + 1} / ${pages} 页</span><button class="ib" id="reP" ${u.rePage ? '' : 'disabled'}>${I.l}</button><button class="ib" id="reN" ${u.rePage < pages - 1 ? '' : 'disabled'}>${I.r}</button></div>`;
   const upd = () => { $('#reBulk').classList.toggle('on', S.sel.size > 0); $('#reSelN').textContent = S.sel.size; };
   upd();
